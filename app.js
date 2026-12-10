@@ -341,36 +341,200 @@ class FlamencoAudioEngine {
   constructor() {
     this.ctx = null;
     this.noiseBuffer = null;
+    this.unlockBuffer = null;
     this.masterGain = null;
-    this.volume = 0.85;
+    this.compressor = null;
+    this.keepAliveAudio = null;
+    this.keepAliveUrl = null;
+    this.isUnlocked = false;
+    this.volume = 0.9;
     this.kit = 'conjunto';
     this.contratiempo = false;
     this.bellCue = true;
   }
 
+  _buildSilentWavData() {
+    // 1.0s 8kHz 16-bit mono PCM WAV with +/-1 LSB (-90 dBFS) signal.
+    // Non-zero LSB prevents iOS CoreAudio DAC culling while remaining completely inaudible,
+    // switching iOS WKWebView (iPhone Chrome) & Safari from Ambient to Playback session
+    // so sound plays even when the iPhone hardware Silent Switch is ON.
+    const sampleRate = 8000;
+    const numSamples = sampleRate;
+    const dataSize = numSamples * 2;
+    const buffer = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buffer);
+    const writeStr = (offset, str) => {
+      for (let i = 0; i < str.length; i++) {
+        view.setUint8(offset + i, str.charCodeAt(i));
+      }
+    };
+
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+
+    for (let i = 0; i < numSamples; i++) {
+      view.setInt16(44 + i * 2, (i % 2 === 0) ? 1 : -1, true);
+    }
+
+    try {
+      const blob = new Blob([buffer], { type: 'audio/wav' });
+      this.keepAliveUrl = URL.createObjectURL(blob);
+      return this.keepAliveUrl;
+    } catch (_) {
+      const bytes = new Uint8Array(buffer);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return 'data:audio/wav;base64,' + btoa(binary);
+    }
+  }
+
+  _ensureKeepAliveAudio() {
+    if (this.keepAliveAudio || typeof document === 'undefined') return;
+    const el = document.createElement('audio');
+    el.setAttribute('playsinline', '');
+    el.setAttribute('webkit-playsinline', '');
+    el.setAttribute('x-webkit-airplay', 'deny');
+    el.preload = 'auto';
+    el.loop = true;
+    el.volume = 1.0; // Must remain 1.0 so iOS activates AVAudioSessionCategoryPlayback
+    el.style.display = 'none';
+    el.src = this._buildSilentWavData();
+    document.body.appendChild(el);
+    this.keepAliveAudio = el;
+  }
+
+  _setPlaybackAudioSession() {
+    if (typeof navigator !== 'undefined' && navigator.audioSession) {
+      try {
+        navigator.audioSession.type = 'playback';
+      } catch (_) {}
+    }
+  }
+
   init() {
+    this._setPlaybackAudioSession();
+    this._ensureKeepAliveAudio();
+
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AudioCtx();
+
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.setValueAtTime(-10, this.ctx.currentTime);
+      this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+      this.compressor.ratio.setValueAtTime(3, this.ctx.currentTime);
+      this.compressor.attack.setValueAtTime(0.002, this.ctx.currentTime);
+      this.compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
+
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.volume;
-      this.masterGain.connect(this.ctx.destination);
+      this.masterGain.gain.setValueAtTime(this.volume * 1.25, this.ctx.currentTime);
+
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
+
       this.noiseBuffer = this._createNoiseBuffer();
+      this.unlockBuffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+  }
+
+  // Must be called SYNCHRONOUSLY inside a user gesture (click / touchend / keydown)
+  unlock(keepLooping = false) {
+    this.init();
+    this._setPlaybackAudioSession();
+
+    // 1. Trigger HTML5 <audio> playback synchronously inside user gesture to bypass iPhone Silent Switch
+    if (this.keepAliveAudio) {
+      this.keepAliveAudio.loop = keepLooping;
+      if (this.keepAliveAudio.paused) {
+        const playAttempt = this.keepAliveAudio.play();
+        if (playAttempt && typeof playAttempt.catch === 'function') {
+          playAttempt.catch(() => {});
+        }
+      }
+    }
+
+    // 2. Play 1-frame Web Audio buffer synchronously to unlock iOS WebKit AudioContext output
+    if (!this.isUnlocked || this.ctx.state !== 'running') {
+      try {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.unlockBuffer;
+        src.connect(this.ctx.destination);
+        src.start(0);
+        this.isUnlocked = true;
+      } catch (_) {}
+    }
+
+    // 3. Resume suspended OR interrupted AudioContext (iOS uses 'interrupted' after tab/lock switch)
+    if (this.ctx.state !== 'running') {
+      return new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
+        };
+        const timeoutId = setTimeout(done, 180);
+        try {
+          const p = this.ctx.resume();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              clearTimeout(timeoutId);
+              done();
+            }).catch(() => {
+              clearTimeout(timeoutId);
+              done();
+            });
+          } else {
+            clearTimeout(timeoutId);
+            done();
+          }
+        } catch (_) {
+          clearTimeout(timeoutId);
+          done();
+        }
+      });
+    }
+
+    return Promise.resolve();
+  }
+
+  stopKeepAlive() {
+    if (this.keepAliveAudio && !this.keepAliveAudio.paused) {
+      this.keepAliveAudio.loop = false;
+      try {
+        this.keepAliveAudio.pause();
+        this.keepAliveAudio.currentTime = 0;
+      } catch (_) {}
     }
   }
 
   setVolume(val) {
     this.volume = val;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(val, this.ctx.currentTime, 0.015);
+      this.masterGain.gain.setTargetAtTime(val * 1.25, this.ctx.currentTime, 0.015);
     }
   }
 
+  _safeTime(time) {
+    return Math.max(time, this.ctx.currentTime + 0.002);
+  }
+
   _createNoiseBuffer() {
-    const length = this.ctx.sampleRate * 0.5;
+    const length = Math.floor(this.ctx.sampleRate * 0.5);
     const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < length; i++) {
@@ -380,27 +544,28 @@ class FlamencoAudioEngine {
   }
 
   playPalmaSeca(time, gainAmount, pitchShift = 1.0) {
+    const baseT = this._safeTime(time);
     const microOffsets = [0, 0.0045, 0.0095];
     microOffsets.forEach((offset, idx) => {
-      const t = time + offset;
+      const t = baseT + offset;
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
 
       const bp1 = this.ctx.createBiquadFilter();
       bp1.type = 'bandpass';
       bp1.frequency.setValueAtTime(1250 * pitchShift, t);
-      bp1.Q.setValueAtTime(2.1, t);
+      bp1.Q.setValueAtTime(2.0, t);
 
       const bp2 = this.ctx.createBiquadFilter();
       bp2.type = 'peaking';
-      bp2.frequency.setValueAtTime(2550 * pitchShift, t);
+      bp2.frequency.setValueAtTime(2500 * pitchShift, t);
       bp2.gain.setValueAtTime(7, t);
 
       const env = this.ctx.createGain();
-      const layerAmp = gainAmount * (idx === 2 ? 0.95 : 0.55);
-      const decay = idx === 2 ? 0.065 : 0.016;
+      const layerAmp = Math.max(0.001, gainAmount * (idx === 2 ? 1.0 : 0.6));
+      const decay = idx === 2 ? 0.068 : 0.018;
       env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(layerAmp, t + 0.0012);
+      env.gain.linearRampToValueAtTime(layerAmp, t + 0.0015);
       env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
 
       src.connect(bp1);
@@ -408,180 +573,205 @@ class FlamencoAudioEngine {
       bp2.connect(env);
       env.connect(this.masterGain);
       src.start(t);
-      src.stop(t + decay + 0.01);
+      src.stop(t + decay + 0.012);
     });
   }
 
   playPalmaSorda(time, gainAmount) {
+    const t0 = this._safeTime(time);
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
 
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(490, time);
-    bp.Q.setValueAtTime(2.8, time);
+    bp.frequency.setValueAtTime(520, t0);
+    bp.Q.setValueAtTime(2.5, t0);
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(1450, time);
+    lp.frequency.setValueAtTime(1550, t0);
 
     const env = this.ctx.createGain();
-    env.gain.setValueAtTime(0.0001, time);
-    env.gain.linearRampToValueAtTime(gainAmount * 1.15, time + 0.002);
-    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.075);
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(Math.max(0.001, gainAmount * 1.2), t0 + 0.002);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.078);
 
     src.connect(bp);
     bp.connect(lp);
     lp.connect(env);
     env.connect(this.masterGain);
-    src.start(time);
-    src.stop(time + 0.09);
+    src.start(t0);
+    src.stop(t0 + 0.092);
 
     const osc = this.ctx.createOscillator();
     const oscEnv = this.ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(235, time);
-    osc.frequency.exponentialRampToValueAtTime(135, time + 0.042);
+    osc.frequency.setValueAtTime(260, t0);
+    osc.frequency.exponentialRampToValueAtTime(145, t0 + 0.045);
 
-    oscEnv.gain.setValueAtTime(gainAmount * 0.45, time);
-    oscEnv.gain.exponentialRampToValueAtTime(0.0001, time + 0.045);
+    oscEnv.gain.setValueAtTime(Math.max(0.001, gainAmount * 0.55), t0);
+    oscEnv.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.048);
 
     osc.connect(oscEnv);
     oscEnv.connect(this.masterGain);
-    osc.start(time);
-    osc.stop(time + 0.05);
+    osc.start(t0);
+    osc.stop(t0 + 0.055);
   }
 
   playCajonBass(time, gainAmount) {
+    const t0 = this._safeTime(time);
+
+    // Deep sub-bass fundamental
     const osc = this.ctx.createOscillator();
     const env = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(150, time);
-    osc.frequency.exponentialRampToValueAtTime(54, time + 0.075);
+    osc.frequency.setValueAtTime(155, t0);
+    osc.frequency.exponentialRampToValueAtTime(56, t0 + 0.08);
 
-    env.gain.setValueAtTime(0.0001, time);
-    env.gain.linearRampToValueAtTime(gainAmount * 1.1, time + 0.0025);
-    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.16);
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(Math.max(0.001, gainAmount * 1.1), t0 + 0.0025);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
 
     osc.connect(env);
     env.connect(this.masterGain);
-    osc.start(time);
-    osc.stop(time + 0.17);
+    osc.start(t0);
+    osc.stop(t0 + 0.175);
 
+    // Upper-bass woody harmonic (250Hz -> 96Hz) so small mobile/iPhone speakers reproduce strong punch
+    const bodyOsc = this.ctx.createOscillator();
+    const bodyEnv = this.ctx.createGain();
+    bodyOsc.type = 'triangle';
+    bodyOsc.frequency.setValueAtTime(250, t0);
+    bodyOsc.frequency.exponentialRampToValueAtTime(96, t0 + 0.06);
+
+    bodyEnv.gain.setValueAtTime(0.0001, t0);
+    bodyEnv.gain.linearRampToValueAtTime(Math.max(0.001, gainAmount * 0.65), t0 + 0.002);
+    bodyEnv.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.085);
+
+    bodyOsc.connect(bodyEnv);
+    bodyEnv.connect(this.masterGain);
+    bodyOsc.start(t0);
+    bodyOsc.stop(t0 + 0.095);
+
+    // Wood tapa slap transient
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(360, time);
-    bp.Q.setValueAtTime(1.8, time);
+    bp.frequency.setValueAtTime(420, t0);
+    bp.Q.setValueAtTime(1.7, t0);
     const nEnv = this.ctx.createGain();
-    nEnv.gain.setValueAtTime(gainAmount * 0.55, time);
-    nEnv.gain.exponentialRampToValueAtTime(0.0001, time + 0.035);
+    nEnv.gain.setValueAtTime(Math.max(0.001, gainAmount * 0.65), t0);
+    nEnv.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.038);
     src.connect(bp);
     bp.connect(nEnv);
     nEnv.connect(this.masterGain);
-    src.start(time);
-    src.stop(time + 0.045);
+    src.start(t0);
+    src.stop(t0 + 0.048);
   }
 
   playCajonSlap(time, gainAmount) {
+    const t0 = this._safeTime(time);
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
 
     const hp = this.ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.setValueAtTime(1450, time);
+    hp.frequency.setValueAtTime(1400, t0);
 
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'peaking';
-    bp.frequency.setValueAtTime(3100, time);
-    bp.gain.setValueAtTime(6, time);
+    bp.frequency.setValueAtTime(3000, t0);
+    bp.gain.setValueAtTime(6, t0);
 
     const env = this.ctx.createGain();
-    env.gain.setValueAtTime(0.0001, time);
-    env.gain.linearRampToValueAtTime(gainAmount * 0.9, time + 0.0015);
-    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.075);
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(Math.max(0.001, gainAmount * 0.95), t0 + 0.0015);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.078);
 
     src.connect(hp);
     hp.connect(bp);
     bp.connect(env);
     env.connect(this.masterGain);
-    src.start(time);
-    src.stop(time + 0.085);
+    src.start(t0);
+    src.stop(t0 + 0.09);
 
     const osc = this.ctx.createOscillator();
     const oEnv = this.ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(420, time);
-    osc.frequency.exponentialRampToValueAtTime(185, time + 0.025);
-    oEnv.gain.setValueAtTime(gainAmount * 0.45, time);
-    oEnv.gain.exponentialRampToValueAtTime(0.0001, time + 0.028);
+    osc.frequency.setValueAtTime(440, t0);
+    osc.frequency.exponentialRampToValueAtTime(190, t0 + 0.026);
+    oEnv.gain.setValueAtTime(Math.max(0.001, gainAmount * 0.52), t0);
+    oEnv.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.03);
     osc.connect(oEnv);
     oEnv.connect(this.masterGain);
-    osc.start(time);
-    osc.stop(time + 0.035);
+    osc.start(t0);
+    osc.stop(t0 + 0.038);
   }
 
   playCajonGhost(time, gainAmount) {
+    const t0 = this._safeTime(time);
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(950, time);
-    bp.Q.setValueAtTime(1.6, time);
+    bp.frequency.setValueAtTime(980, t0);
+    bp.Q.setValueAtTime(1.6, t0);
     const env = this.ctx.createGain();
-    env.gain.setValueAtTime(gainAmount * 0.35, time);
-    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.024);
+    env.gain.setValueAtTime(Math.max(0.001, gainAmount * 0.42), t0);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.026);
     src.connect(bp);
     bp.connect(env);
     env.connect(this.masterGain);
-    src.start(time);
-    src.stop(time + 0.03);
+    src.start(t0);
+    src.stop(t0 + 0.034);
   }
 
   playWoodblock(time, freq, gainAmount) {
+    const t0 = this._safeTime(time);
     const osc = this.ctx.createOscillator();
     const env = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, time);
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.88, time + 0.045);
+    osc.frequency.setValueAtTime(freq, t0);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.88, t0 + 0.045);
 
-    env.gain.setValueAtTime(0.0001, time);
-    env.gain.linearRampToValueAtTime(gainAmount, time + 0.0015);
-    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.055);
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(Math.max(0.001, gainAmount), t0 + 0.0015);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.058);
 
     osc.connect(env);
     env.connect(this.masterGain);
-    osc.start(time);
-    osc.stop(time + 0.065);
+    osc.start(t0);
+    osc.stop(t0 + 0.068);
   }
 
   playAnchorBell(time) {
+    const t0 = this._safeTime(time);
     const osc = this.ctx.createOscillator();
     const env = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(1567.98, time);
-    env.gain.setValueAtTime(0.0001, time);
-    env.gain.linearRampToValueAtTime(0.22, time + 0.001);
-    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.095);
+    osc.frequency.setValueAtTime(1567.98, t0);
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(0.24, t0 + 0.001);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.095);
     osc.connect(env);
     env.connect(this.masterGain);
-    osc.start(time);
-    osc.stop(time + 0.11);
+    osc.start(t0);
+    osc.stop(t0 + 0.11);
   }
 
   triggerStep(time, level, isOffbeat = false) {
-    if (level <= 0) return;
+    if (level <= 0 || !this.ctx) return;
 
     if (isOffbeat) {
       if (this.kit === 'sordas') {
-        this.playPalmaSorda(time, 0.34);
+        this.playPalmaSorda(time, 0.38);
       } else if (this.kit === 'metronomo') {
-        this.playWoodblock(time, 540, 0.25);
+        this.playWoodblock(time, 540, 0.28);
       } else if (this.kit === 'cajon') {
-        this.playCajonGhost(time, 0.55);
+        this.playCajonGhost(time, 0.6);
       } else {
-        this.playPalmaSeca(time, 0.36, 1.15);
+        this.playPalmaSeca(time, 0.4, 1.15);
       }
       return;
     }
@@ -593,41 +783,54 @@ class FlamencoAudioEngine {
     switch (this.kit) {
       case 'conjunto':
         if (level === 3) {
-          this.playCajonBass(time, 0.95);
-          this.playPalmaSeca(time, 0.85, 1.0);
+          this.playCajonBass(time, 0.98);
+          this.playPalmaSeca(time, 0.88, 1.0);
         } else if (level === 2) {
-          this.playCajonSlap(time, 0.78);
-          this.playPalmaSeca(time, 0.72, 1.04);
+          this.playCajonSlap(time, 0.82);
+          this.playPalmaSeca(time, 0.76, 1.04);
         } else {
-          this.playPalmaSorda(time, 0.42);
-          this.playCajonGhost(time, 0.4);
+          this.playPalmaSorda(time, 0.46);
+          this.playCajonGhost(time, 0.45);
         }
         break;
       case 'secas':
         if (level === 3) this.playPalmaSeca(time, 1.0, 0.95);
-        else if (level === 2) this.playPalmaSeca(time, 0.78, 1.05);
-        else this.playPalmaSeca(time, 0.35, 1.15);
+        else if (level === 2) this.playPalmaSeca(time, 0.8, 1.05);
+        else this.playPalmaSeca(time, 0.38, 1.15);
         break;
       case 'sordas':
         if (level === 3) this.playPalmaSorda(time, 1.0);
-        else if (level === 2) this.playPalmaSorda(time, 0.76);
-        else this.playPalmaSorda(time, 0.38);
+        else if (level === 2) this.playPalmaSorda(time, 0.78);
+        else this.playPalmaSorda(time, 0.42);
         break;
       case 'cajon':
         if (level === 3) this.playCajonBass(time, 1.0);
-        else if (level === 2) this.playCajonSlap(time, 0.88);
-        else this.playCajonGhost(time, 0.65);
+        else if (level === 2) this.playCajonSlap(time, 0.9);
+        else this.playCajonGhost(time, 0.68);
         break;
       case 'metronomo':
-        if (level === 3) this.playWoodblock(time, 1174.66, 0.9);
-        else if (level === 2) this.playWoodblock(time, 880.0, 0.7);
-        else this.playWoodblock(time, 587.33, 0.38);
+        if (level === 3) this.playWoodblock(time, 1174.66, 0.92);
+        else if (level === 2) this.playWoodblock(time, 880.0, 0.72);
+        else this.playWoodblock(time, 587.33, 0.42);
         break;
     }
   }
 }
 
 const audio = new FlamencoAudioEngine();
+
+// Global gesture pre-warmer for iOS Safari & iPhone Chrome (WKWebView)
+['touchend', 'mousedown', 'keydown'].forEach((evtName) => {
+  window.addEventListener(
+    evtName,
+    () => {
+      if (!audio.isUnlocked || (audio.ctx && audio.ctx.state !== 'running')) {
+        audio.unlock(state.isPlaying);
+      }
+    },
+    { passive: true }
+  );
+});
 
 const state = {
   selectedFamily: '全部曲式',
@@ -636,6 +839,7 @@ const state = {
   steps: [],
   bpm: 82,
   isPlaying: false,
+  playSessionId: 0,
   currentStepIdx: -1,
   cycleCount: 0,
   isBlindMutedCycle: false,
@@ -700,6 +904,13 @@ function resetPattern() {
   renderLinearStrip();
 }
 
+function previewBeat(level = 2) {
+  // Must call unlock synchronously inside user gesture, then trigger once running
+  audio.unlock(state.isPlaying).then(() => {
+    audio.triggerStep(audio.ctx.currentTime + 0.01, level, false);
+  });
+}
+
 function cycleStepLevel(stepIdx) {
   const step = state.steps[stepIdx];
   if (!step) return;
@@ -708,8 +919,7 @@ function cycleStepLevel(stepIdx) {
   step.level = next;
 
   if (!state.isPlaying && next > 0) {
-    audio.init();
-    audio.triggerStep(audio.ctx.currentTime + 0.005, next, false);
+    previewBeat(next);
   }
   renderReloj();
   renderLinearStrip();
@@ -738,9 +948,21 @@ function getStepDurationSeconds() {
 }
 
 function schedulerTick() {
+  if (!state.isPlaying || !audio.ctx) return;
+
+  // Recover automatically if iOS briefly interrupted AudioContext
+  if (audio.ctx.state !== 'running') {
+    try { audio.ctx.resume(); } catch (_) {}
+  }
+
   const lookaheadSec = 0.10;
   const palo = getCurrentPalo();
   const totalSteps = state.steps.length;
+
+  // Guard against nextNoteTime falling far behind currentTime after tab switch
+  if (state.nextNoteTime < audio.ctx.currentTime - 0.15) {
+    state.nextNoteTime = audio.ctx.currentTime + 0.03;
+  }
 
   while (state.nextNoteTime < audio.ctx.currentTime + lookaheadSec) {
     const stepIdx = state.schedulerStepIdx;
@@ -822,21 +1044,28 @@ function togglePlay() {
 }
 
 function startPlayback() {
-  audio.init();
+  const sessionToken = ++state.playSessionId;
   state.isPlaying = true;
   state.schedulerStepIdx = 0;
   state.schedulerCycle = 0;
   state.currentStepIdx = -1;
   state.visualQueue = [];
-  state.nextNoteTime = audio.ctx.currentTime + 0.04;
-
-  state.timerId = setInterval(schedulerTick, 25);
-  schedulerTick();
-  state.rafId = requestAnimationFrame(visualLoop);
   updatePlayButtonUI();
+
+  // Synchronously unlock inside user tap gesture, then start clock once AudioContext is running
+  audio.unlock(true).then(() => {
+    if (!state.isPlaying || state.playSessionId !== sessionToken) return;
+    state.nextNoteTime = audio.ctx.currentTime + 0.05;
+    if (state.timerId) clearInterval(state.timerId);
+    state.timerId = setInterval(schedulerTick, 25);
+    schedulerTick();
+    if (state.rafId) cancelAnimationFrame(state.rafId);
+    state.rafId = requestAnimationFrame(visualLoop);
+  });
 }
 
 function stopPlayback() {
+  state.playSessionId++;
   state.isPlaying = false;
   if (state.timerId) clearInterval(state.timerId);
   if (state.rafId) cancelAnimationFrame(state.rafId);
@@ -844,6 +1073,7 @@ function stopPlayback() {
   state.rafId = null;
   state.currentStepIdx = -1;
   state.isBlindMutedCycle = false;
+  audio.stopKeepAlive();
   document.getElementById('blind-badge').classList.add('hidden');
 
   updatePlayButtonUI();
@@ -856,8 +1086,9 @@ function handleTapTempo() {
   state.tapTimes = state.tapTimes.filter(t => now - t < 2500);
   state.tapTimes.push(now);
 
-  audio.init();
-  audio.playPalmaSorda(audio.ctx.currentTime + 0.002, 0.45);
+  audio.unlock(state.isPlaying).then(() => {
+    audio.playPalmaSorda(audio.ctx.currentTime + 0.008, 0.55);
+  });
 
   if (state.tapTimes.length >= 2) {
     let sum = 0;
@@ -1153,8 +1384,7 @@ document.querySelectorAll('.kit-btn').forEach(btn => {
     audio.kit = btn.getAttribute('data-kit');
     renderKitButtons();
     if (!state.isPlaying) {
-      audio.init();
-      audio.triggerStep(audio.ctx.currentTime + 0.005, 2, false);
+      previewBeat(2);
     }
   });
 });
@@ -1172,6 +1402,13 @@ document.getElementById('volume-slider').addEventListener('input', (e) => {
   document.getElementById('volume-value').textContent = `${pct}%`;
   audio.setVolume(pct / 100);
 });
+
+const testSoundBtn = document.getElementById('test-sound-btn');
+if (testSoundBtn) {
+  testSoundBtn.addEventListener('click', () => {
+    previewBeat(3);
+  });
+}
 
 document.getElementById('subida-toggle').addEventListener('change', (e) => {
   state.subidaEnabled = e.target.checked;

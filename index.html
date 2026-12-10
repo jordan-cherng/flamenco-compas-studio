@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Flamenco Compás Studio — 佛朗明哥節奏鐘面與專業節拍器</title>
   <meta name="description" content="互動式佛朗明哥 Compás 節奏練習器，內建 Soleá、Bulerías、Alegrías、Seguiriya、Tangos、Rumba、Sevillanas 等 11 種經典曲式、十二拍鐘面視覺化、木箱鼓與擊掌音色及速度調整。" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=2" />
 </head>
 <body>
   <div class="app-shell">
@@ -155,8 +155,9 @@
 
           <div class="volume-row">
             <label for="volume-slider">總音量</label>
-            <input id="volume-slider" type="range" min="0" max="100" value="85" />
-            <span id="volume-value" class="volume-val">85%</span>
+            <input id="volume-slider" type="range" min="0" max="100" value="90" />
+            <span id="volume-value" class="volume-val">90%</span>
+            <button id="test-sound-btn" type="button" class="btn-secondary">測試聲音</button>
           </div>
         </section>
 
@@ -208,6 +209,6 @@
 
   </div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=2"></script>
 </body>
 </html>
