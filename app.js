@@ -1,0 +1,1225 @@
+/**
+ * Flamenco Compás Studio — Application Logic & Web Audio Percussion Synthesizer
+ */
+
+function make12ClockSteps(startBeat, levelMap, subLabelMap = {}) {
+  const steps = [];
+  for (let i = 0; i < 12; i++) {
+    const beatNum = ((startBeat - 1 + i) % 12) + 1;
+    const clockSlot = beatNum % 12;
+    steps.push({
+      label: String(beatNum),
+      subLabel: subLabelMap[beatNum] || '',
+      clockSlot,
+      isSub: false,
+      level: levelMap[beatNum] ?? 1
+    });
+  }
+  return steps;
+}
+
+function makeBinary8Steps(levels) {
+  const labels = ['1', '&', '2', '&', '3', '&', '4', '&'];
+  return labels.map((lbl, idx) => ({
+    label: lbl,
+    subLabel: '',
+    clockSlot: idx,
+    isSub: idx % 2 === 1,
+    level: levels[idx]
+  }));
+}
+
+function makeTernary6Steps(levels) {
+  const labels = ['1', '&', '2', '&', '3', '&'];
+  return labels.map((lbl, idx) => ({
+    label: lbl,
+    subLabel: '',
+    clockSlot: idx,
+    isSub: idx % 2 === 1,
+    level: levels[idx]
+  }));
+}
+
+const PALOS = [
+  {
+    id: 'solea',
+    name: 'Soleá',
+    zhName: '孤獨調',
+    family: '12拍循環',
+    badge: '12 拍',
+    stepsPerBeat: 1,
+    defaultBpm: 82,
+    minRecBpm: 68,
+    maxRecBpm: 100,
+    defaultContratiempo: false,
+    startLabel: '第 1 拍起',
+    desc: '佛朗明哥深沉吟唱（Cante Jondo）之母。從第 1 拍起算，重音穩健落於 3、6、8、10、12 拍，氣息莊重綿長。',
+    variations: [
+      {
+        name: '傳統標準 (3 - 6 - 8 - 10 - 12)',
+        steps: make12ClockSteps(1, { 3: 2, 6: 2, 8: 2, 10: 2, 12: 3 })
+      },
+      {
+        name: '10 拍收尾留白 (Remate 11-12 靜音)',
+        steps: make12ClockSteps(1, { 3: 2, 6: 2, 8: 2, 10: 3, 11: 0, 12: 0 })
+      },
+      {
+        name: '極簡骨架 (僅敲擊重音拍)',
+        steps: make12ClockSteps(1, { 1: 0, 2: 0, 3: 2, 4: 0, 5: 0, 6: 2, 7: 0, 8: 2, 9: 0, 10: 2, 11: 0, 12: 3 })
+      }
+    ]
+  },
+  {
+    id: 'bulerias',
+    name: 'Bulerías',
+    zhName: '喧囂調',
+    family: '12拍循環',
+    badge: '12 拍',
+    stepsPerBeat: 1,
+    defaultBpm: 208,
+    minRecBpm: 175,
+    maxRecBpm: 250,
+    defaultContratiempo: false,
+    startLabel: '第 12 拍起',
+    desc: '最具爆發力與即興互動的慶典曲式（Fiesta）。傳統由鐘面頂端第 12 拍強音起拍，常見赫雷斯（Jerez）切分重音。',
+    variations: [
+      {
+        name: '赫雷斯現代風 (12 - 3 - 7 - 8 - 10)',
+        steps: make12ClockSteps(12, { 12: 3, 3: 2, 7: 2, 8: 2, 10: 2 })
+      },
+      {
+        name: '傳統重音 (12 - 3 - 6 - 8 - 10)',
+        steps: make12ClockSteps(12, { 12: 3, 3: 2, 6: 2, 8: 2, 10: 2 })
+      },
+      {
+        name: '10 拍收尾留白 (Cierre en 10)',
+        steps: make12ClockSteps(12, { 12: 3, 3: 2, 7: 2, 8: 2, 10: 3, 11: 0 })
+      },
+      {
+        name: '6 拍對稱擊掌 (A Dos: 12 - 3 - 6 - 9)',
+        steps: make12ClockSteps(12, { 12: 3, 3: 2, 6: 2, 9: 2 })
+      }
+    ]
+  },
+  {
+    id: 'alegrias',
+    name: 'Alegrías',
+    zhName: '喜悅調',
+    family: '12拍循環',
+    badge: '12 拍',
+    stepsPerBeat: 1,
+    defaultBpm: 138,
+    minRecBpm: 118,
+    maxRecBpm: 162,
+    defaultContratiempo: true,
+    startLabel: '第 1 拍起',
+    desc: '源自海港加的斯（Cádiz）的明快大調曲式。與 Soleá 共享十二拍重音結構，搭配反拍擊掌更顯輕盈奔放。',
+    variations: [
+      {
+        name: '加的斯標準律動 (3 - 6 - 8 - 10 - 12)',
+        steps: make12ClockSteps(1, { 3: 2, 6: 2, 8: 2, 10: 2, 12: 3 })
+      },
+      {
+        name: '舞段收尾 (Llamada 10 拍止)',
+        steps: make12ClockSteps(1, { 1: 2, 2: 2, 3: 2, 6: 2, 8: 2, 10: 3, 11: 0, 12: 0 })
+      }
+    ]
+  },
+  {
+    id: 'solea_por_bulerias',
+    name: 'Soleá por Bulerías',
+    zhName: '中快板孤獨調',
+    family: '12拍循環',
+    badge: '12 拍',
+    stepsPerBeat: 1,
+    defaultBpm: 146,
+    minRecBpm: 125,
+    maxRecBpm: 168,
+    defaultContratiempo: true,
+    startLabel: '第 1 拍起',
+    desc: '兼具 Soleá 的厚重感與 Bulerías 的推進律動，速度適中且溝槽感（Groove）極強，是練習十二拍掌握度的絕佳曲式。',
+    variations: [
+      {
+        name: '現代切分律動 (3 - 7 - 8 - 10 - 12)',
+        steps: make12ClockSteps(1, { 3: 2, 7: 2, 8: 2, 10: 2, 12: 3 })
+      },
+      {
+        name: '經典重音 (3 - 6 - 8 - 10 - 12)',
+        steps: make12ClockSteps(1, { 3: 2, 6: 2, 8: 2, 10: 2, 12: 3 })
+      }
+    ]
+  },
+  {
+    id: 'seguiriya',
+    name: 'Seguiriya',
+    zhName: '悲歌調',
+    family: '12拍循環',
+    badge: '5 重音 / 12 細分',
+    stepsPerBeat: 1,
+    defaultBpm: 124,
+    minRecBpm: 100,
+    maxRecBpm: 148,
+    defaultContratiempo: false,
+    startLabel: '鐘面 8 起 (五拍骨架)',
+    desc: '最深沉悲愴的曲式。在十二拍鐘面上從 8 起算（8 - 10 - 12 - 3 - 6），形成「短-短-長-長-短」（2+2+3+3+2）的五拍骨架。',
+    variations: [
+      {
+        name: '傳統五拍骨架 (一8 · 二10 · 三12 · 四3 · 五6)',
+        steps: make12ClockSteps(
+          8,
+          { 8: 3, 10: 2, 12: 2, 3: 2, 6: 2 },
+          { 8: '一', 10: '二', 12: '三', 3: '四', 6: '五' }
+        )
+      },
+      {
+        name: '純五重音留白 (僅敲擊 5 主拍)',
+        steps: make12ClockSteps(
+          8,
+          { 8: 3, 9: 0, 10: 2, 11: 0, 12: 2, 1: 0, 2: 0, 3: 2, 4: 0, 5: 0, 6: 2, 7: 0 },
+          { 8: '一', 10: '二', 12: '三', 3: '四', 6: '五' }
+        )
+      }
+    ]
+  },
+  {
+    id: 'guajiras',
+    name: 'Guajiras',
+    zhName: '古巴風情調',
+    family: '12拍循環',
+    badge: '3/4 + 6/8',
+    stepsPerBeat: 1,
+    defaultBpm: 154,
+    minRecBpm: 132,
+    maxRecBpm: 176,
+    defaultContratiempo: false,
+    startLabel: '第 12 拍起',
+    desc: '往返殖民時期古巴與西班牙的曲式（Cantes de Ida y Vuelta），以前半 3/4（12-2-4）與後半 6/8（6-9）交錯的複合律動聞名。',
+    variations: [
+      {
+        name: '傳統鐘面起拍 (12 - 2 - 4 | 6 - 9)',
+        steps: make12ClockSteps(12, { 12: 3, 2: 2, 4: 2, 6: 2, 9: 2 })
+      },
+      {
+        name: '6/8 + 3/4 先行數法 (1 - 4 | 7 - 9 - 11)',
+        steps: make12ClockSteps(1, { 1: 3, 4: 2, 7: 2, 9: 2, 11: 2 })
+      }
+    ]
+  },
+  {
+    id: 'tangos',
+    name: 'Tangos',
+    zhName: '佛朗明哥探戈',
+    family: '4拍二元',
+    badge: '4/4 拍',
+    stepsPerBeat: 2,
+    defaultBpm: 124,
+    minRecBpm: 108,
+    maxRecBpm: 152,
+    defaultContratiempo: false,
+    startLabel: '4 拍 (含反拍細分)',
+    desc: '極具感染力的四拍二元曲式。重音常強調第 2、3、4 拍並搭配第 2 拍後半的反拍掌聲，第 1 拍則作為低音鼓錨點或留白。',
+    variations: [
+      {
+        name: '經典擊掌與木箱鼓 (1 錨點 · 2& 切分)',
+        steps: makeBinary8Steps([3, 0, 2, 2, 2, 0, 2, 0])
+      },
+      {
+        name: '傳統第 1 拍留白 ((1) - 2 - 3 - 4)',
+        steps: makeBinary8Steps([0, 1, 2, 1, 2, 0, 3, 0])
+      },
+      {
+        name: '穩健四正拍基礎 (1 - 2 - 3 - 4)',
+        steps: makeBinary8Steps([3, 1, 2, 1, 2, 1, 2, 1])
+      }
+    ]
+  },
+  {
+    id: 'tientos',
+    name: 'Tientos',
+    zhName: '慢板探戈',
+    family: '4拍二元',
+    badge: '4/4 拍',
+    stepsPerBeat: 2,
+    defaultBpm: 82,
+    minRecBpm: 68,
+    maxRecBpm: 96,
+    defaultContratiempo: false,
+    startLabel: '4 拍慢板',
+    desc: '與 Tangos 同源但莊重深沉的慢板四拍曲式，富有戲劇張力與優雅的切分呼吸空間，常在尾段加速轉入 Tangos。',
+    variations: [
+      {
+        name: '經典切分慢板 (1 - 2& - 3 - 4)',
+        steps: makeBinary8Steps([3, 1, 2, 2, 2, 1, 2, 0])
+      },
+      {
+        name: '第 1 拍留白呼吸 ((1) - & - 2 - 3 - 4)',
+        steps: makeBinary8Steps([0, 2, 2, 1, 2, 0, 3, 0])
+      }
+    ]
+  },
+  {
+    id: 'rumba',
+    name: 'Rumba Flamenca',
+    zhName: '佛朗明哥倫巴',
+    family: '4拍二元',
+    badge: '4/4 (3+3+2)',
+    stepsPerBeat: 2,
+    defaultBpm: 132,
+    minRecBpm: 112,
+    maxRecBpm: 162,
+    defaultContratiempo: false,
+    startLabel: '4 拍 Tresillo',
+    desc: '熱情奔放的吉普賽倫巴（如 Gipsy Kings 風格），核心為八分音符「3 + 3 + 2」（第 1 拍、第 2 拍反拍、第 4 拍）重音律動。',
+    variations: [
+      {
+        name: '經典 3+3+2 倫巴重音 (1 · 2& · 4)',
+        steps: makeBinary8Steps([3, 1, 1, 2, 1, 1, 2, 1])
+      },
+      {
+        name: '派對雙反拍推進 (含反拍強擊掌)',
+        steps: makeBinary8Steps([3, 1, 0, 2, 1, 2, 2, 1])
+      }
+    ]
+  },
+  {
+    id: 'fandangos',
+    name: 'Fandangos de Huelva',
+    zhName: '韋爾瓦方丹戈',
+    family: '3拍三元',
+    badge: '3/4 拍',
+    stepsPerBeat: 2,
+    defaultBpm: 136,
+    minRecBpm: 116,
+    maxRecBpm: 160,
+    defaultContratiempo: false,
+    startLabel: '3 拍三元律動',
+    desc: '安達魯西亞韋爾瓦省代表性的三拍子曲式，重音鮮明落在第 1 拍，常結合第 2 拍反拍與第 3 拍形成靈動推進感。',
+    variations: [
+      {
+        name: '韋爾瓦傳統擊掌 (1 - 2 - 2& - 3)',
+        steps: makeTernary6Steps([3, 0, 2, 1, 2, 0])
+      },
+      {
+        name: '反拍切分型 (1 - 2& - 3)',
+        steps: makeTernary6Steps([3, 0, 0, 2, 2, 0])
+      },
+      {
+        name: '基礎三拍 (1 - 2 - 3)',
+        steps: makeTernary6Steps([3, 1, 2, 1, 2, 1])
+      }
+    ]
+  },
+  {
+    id: 'sevillanas',
+    name: 'Sevillanas',
+    zhName: '塞維亞納斯舞曲',
+    family: '3拍三元',
+    badge: '3/4 拍',
+    stepsPerBeat: 2,
+    defaultBpm: 132,
+    minRecBpm: 115,
+    maxRecBpm: 152,
+    defaultContratiempo: false,
+    startLabel: '3 拍春會舞曲',
+    desc: '塞維亞春會（Feria de Abril）必跳的雙人民俗佛朗明哥舞曲。招牌擊掌為「1 — 2反拍 — 3」（PAM · pa-PAM）。',
+    variations: [
+      {
+        name: '經典春會擊掌 (1 · 2& · 3)',
+        steps: makeTernary6Steps([3, 0, 0, 2, 2, 0])
+      },
+      {
+        name: '飽滿伴奏律動 (含正拍輕墊音)',
+        steps: makeTernary6Steps([3, 0, 1, 2, 2, 1])
+      }
+    ]
+  }
+];
+
+const FAMILIES = ['全部曲式', '12拍循環', '4拍二元', '3拍三元'];
+
+class FlamencoAudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.noiseBuffer = null;
+    this.masterGain = null;
+    this.volume = 0.85;
+    this.kit = 'conjunto';
+    this.contratiempo = false;
+    this.bellCue = true;
+  }
+
+  init() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.volume;
+      this.masterGain.connect(this.ctx.destination);
+      this.noiseBuffer = this._createNoiseBuffer();
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume();
+    }
+  }
+
+  setVolume(val) {
+    this.volume = val;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(val, this.ctx.currentTime, 0.015);
+    }
+  }
+
+  _createNoiseBuffer() {
+    const length = this.ctx.sampleRate * 0.5;
+    const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  playPalmaSeca(time, gainAmount, pitchShift = 1.0) {
+    const microOffsets = [0, 0.0045, 0.0095];
+    microOffsets.forEach((offset, idx) => {
+      const t = time + offset;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+
+      const bp1 = this.ctx.createBiquadFilter();
+      bp1.type = 'bandpass';
+      bp1.frequency.setValueAtTime(1250 * pitchShift, t);
+      bp1.Q.setValueAtTime(2.1, t);
+
+      const bp2 = this.ctx.createBiquadFilter();
+      bp2.type = 'peaking';
+      bp2.frequency.setValueAtTime(2550 * pitchShift, t);
+      bp2.gain.setValueAtTime(7, t);
+
+      const env = this.ctx.createGain();
+      const layerAmp = gainAmount * (idx === 2 ? 0.95 : 0.55);
+      const decay = idx === 2 ? 0.065 : 0.016;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(layerAmp, t + 0.0012);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      src.connect(bp1);
+      bp1.connect(bp2);
+      bp2.connect(env);
+      env.connect(this.masterGain);
+      src.start(t);
+      src.stop(t + decay + 0.01);
+    });
+  }
+
+  playPalmaSorda(time, gainAmount) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(490, time);
+    bp.Q.setValueAtTime(2.8, time);
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1450, time);
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(gainAmount * 1.15, time + 0.002);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.075);
+
+    src.connect(bp);
+    bp.connect(lp);
+    lp.connect(env);
+    env.connect(this.masterGain);
+    src.start(time);
+    src.stop(time + 0.09);
+
+    const osc = this.ctx.createOscillator();
+    const oscEnv = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(235, time);
+    osc.frequency.exponentialRampToValueAtTime(135, time + 0.042);
+
+    oscEnv.gain.setValueAtTime(gainAmount * 0.45, time);
+    oscEnv.gain.exponentialRampToValueAtTime(0.0001, time + 0.045);
+
+    osc.connect(oscEnv);
+    oscEnv.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.05);
+  }
+
+  playCajonBass(time, gainAmount) {
+    const osc = this.ctx.createOscillator();
+    const env = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, time);
+    osc.frequency.exponentialRampToValueAtTime(54, time + 0.075);
+
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(gainAmount * 1.1, time + 0.0025);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.16);
+
+    osc.connect(env);
+    env.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.17);
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(360, time);
+    bp.Q.setValueAtTime(1.8, time);
+    const nEnv = this.ctx.createGain();
+    nEnv.gain.setValueAtTime(gainAmount * 0.55, time);
+    nEnv.gain.exponentialRampToValueAtTime(0.0001, time + 0.035);
+    src.connect(bp);
+    bp.connect(nEnv);
+    nEnv.connect(this.masterGain);
+    src.start(time);
+    src.stop(time + 0.045);
+  }
+
+  playCajonSlap(time, gainAmount) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(1450, time);
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'peaking';
+    bp.frequency.setValueAtTime(3100, time);
+    bp.gain.setValueAtTime(6, time);
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(gainAmount * 0.9, time + 0.0015);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.075);
+
+    src.connect(hp);
+    hp.connect(bp);
+    bp.connect(env);
+    env.connect(this.masterGain);
+    src.start(time);
+    src.stop(time + 0.085);
+
+    const osc = this.ctx.createOscillator();
+    const oEnv = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(420, time);
+    osc.frequency.exponentialRampToValueAtTime(185, time + 0.025);
+    oEnv.gain.setValueAtTime(gainAmount * 0.45, time);
+    oEnv.gain.exponentialRampToValueAtTime(0.0001, time + 0.028);
+    osc.connect(oEnv);
+    oEnv.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.035);
+  }
+
+  playCajonGhost(time, gainAmount) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(950, time);
+    bp.Q.setValueAtTime(1.6, time);
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(gainAmount * 0.35, time);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.024);
+    src.connect(bp);
+    bp.connect(env);
+    env.connect(this.masterGain);
+    src.start(time);
+    src.stop(time + 0.03);
+  }
+
+  playWoodblock(time, freq, gainAmount) {
+    const osc = this.ctx.createOscillator();
+    const env = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, time);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.88, time + 0.045);
+
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(gainAmount, time + 0.0015);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.055);
+
+    osc.connect(env);
+    env.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.065);
+  }
+
+  playAnchorBell(time) {
+    const osc = this.ctx.createOscillator();
+    const env = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1567.98, time);
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(0.22, time + 0.001);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.095);
+    osc.connect(env);
+    env.connect(this.masterGain);
+    osc.start(time);
+    osc.stop(time + 0.11);
+  }
+
+  triggerStep(time, level, isOffbeat = false) {
+    if (level <= 0) return;
+
+    if (isOffbeat) {
+      if (this.kit === 'sordas') {
+        this.playPalmaSorda(time, 0.34);
+      } else if (this.kit === 'metronomo') {
+        this.playWoodblock(time, 540, 0.25);
+      } else if (this.kit === 'cajon') {
+        this.playCajonGhost(time, 0.55);
+      } else {
+        this.playPalmaSeca(time, 0.36, 1.15);
+      }
+      return;
+    }
+
+    if (level === 3 && this.bellCue) {
+      this.playAnchorBell(time);
+    }
+
+    switch (this.kit) {
+      case 'conjunto':
+        if (level === 3) {
+          this.playCajonBass(time, 0.95);
+          this.playPalmaSeca(time, 0.85, 1.0);
+        } else if (level === 2) {
+          this.playCajonSlap(time, 0.78);
+          this.playPalmaSeca(time, 0.72, 1.04);
+        } else {
+          this.playPalmaSorda(time, 0.42);
+          this.playCajonGhost(time, 0.4);
+        }
+        break;
+      case 'secas':
+        if (level === 3) this.playPalmaSeca(time, 1.0, 0.95);
+        else if (level === 2) this.playPalmaSeca(time, 0.78, 1.05);
+        else this.playPalmaSeca(time, 0.35, 1.15);
+        break;
+      case 'sordas':
+        if (level === 3) this.playPalmaSorda(time, 1.0);
+        else if (level === 2) this.playPalmaSorda(time, 0.76);
+        else this.playPalmaSorda(time, 0.38);
+        break;
+      case 'cajon':
+        if (level === 3) this.playCajonBass(time, 1.0);
+        else if (level === 2) this.playCajonSlap(time, 0.88);
+        else this.playCajonGhost(time, 0.65);
+        break;
+      case 'metronomo':
+        if (level === 3) this.playWoodblock(time, 1174.66, 0.9);
+        else if (level === 2) this.playWoodblock(time, 880.0, 0.7);
+        else this.playWoodblock(time, 587.33, 0.38);
+        break;
+    }
+  }
+}
+
+const audio = new FlamencoAudioEngine();
+
+const state = {
+  selectedFamily: '全部曲式',
+  paloId: 'solea',
+  variationIdx: 0,
+  steps: [],
+  bpm: 82,
+  isPlaying: false,
+  currentStepIdx: -1,
+  cycleCount: 0,
+  isBlindMutedCycle: false,
+  nextNoteTime: 0,
+  schedulerStepIdx: 0,
+  schedulerCycle: 0,
+  timerId: null,
+  rafId: null,
+  visualQueue: [],
+  subidaEnabled: false,
+  subidaEvery: 4,
+  subidaStep: 5,
+  subidaMax: 220,
+  blindEnabled: false,
+  tapTimes: []
+};
+
+function getCurrentPalo() {
+  return PALOS.find(p => p.id === state.paloId) || PALOS[0];
+}
+
+function cloneSteps(steps) {
+  return steps.map(s => ({ ...s }));
+}
+
+function selectPalo(paloId, preservePlaying = true) {
+  const palo = PALOS.find(p => p.id === paloId);
+  if (!palo) return;
+  state.paloId = palo.id;
+  state.variationIdx = 0;
+  state.steps = cloneSteps(palo.variations[0].steps);
+  state.bpm = palo.defaultBpm;
+  audio.contratiempo = palo.defaultContratiempo;
+  document.getElementById('contratiempo-toggle').checked = audio.contratiempo;
+
+  if (state.isPlaying && preservePlaying) {
+    state.schedulerStepIdx = 0;
+    state.visualQueue = [];
+  } else {
+    state.currentStepIdx = -1;
+    state.cycleCount = 0;
+  }
+  renderAll();
+}
+
+function selectVariation(idx) {
+  const palo = getCurrentPalo();
+  if (!palo.variations[idx]) return;
+  state.variationIdx = idx;
+  state.steps = cloneSteps(palo.variations[idx].steps);
+  if (state.isPlaying) {
+    state.schedulerStepIdx = state.schedulerStepIdx % state.steps.length;
+  }
+  renderReloj();
+  renderLinearStrip();
+}
+
+function resetPattern() {
+  const palo = getCurrentPalo();
+  state.steps = cloneSteps(palo.variations[state.variationIdx].steps);
+  renderReloj();
+  renderLinearStrip();
+}
+
+function cycleStepLevel(stepIdx) {
+  const step = state.steps[stepIdx];
+  if (!step) return;
+  const order = [1, 2, 3, 0];
+  const next = order[(order.indexOf(step.level) + 1) % order.length];
+  step.level = next;
+
+  if (!state.isPlaying && next > 0) {
+    audio.init();
+    audio.triggerStep(audio.ctx.currentTime + 0.005, next, false);
+  }
+  renderReloj();
+  renderLinearStrip();
+}
+
+function setBpm(newBpm) {
+  const clamped = Math.max(40, Math.min(280, Math.round(newBpm)));
+  state.bpm = clamped;
+  document.getElementById('bpm-slider').value = clamped;
+  document.getElementById('bpm-value').textContent = clamped;
+  document.getElementById('tempo-character').textContent = getTempoCharacter(clamped);
+}
+
+function getTempoCharacter(bpm) {
+  if (bpm < 76) return '極慢深沉 (Lento)';
+  if (bpm < 105) return '莊重慢板 (Solemne)';
+  if (bpm < 140) return '穩健中板 (Compás Medio)';
+  if (bpm < 180) return '輕快活潑 (Aire Vivo)';
+  if (bpm < 225) return '慶典快板 (Fiesta)';
+  return '極速炫技 (Vértigo)';
+}
+
+function getStepDurationSeconds() {
+  const palo = getCurrentPalo();
+  return (60 / state.bpm) / palo.stepsPerBeat;
+}
+
+function schedulerTick() {
+  const lookaheadSec = 0.10;
+  const palo = getCurrentPalo();
+  const totalSteps = state.steps.length;
+
+  while (state.nextNoteTime < audio.ctx.currentTime + lookaheadSec) {
+    const stepIdx = state.schedulerStepIdx;
+    const stepDur = getStepDurationSeconds();
+
+    if (stepIdx === 0 && state.schedulerCycle > 0) {
+      if (state.subidaEnabled && state.schedulerCycle % state.subidaEvery === 0) {
+        if (state.bpm < state.subidaMax) {
+          setBpm(Math.min(state.subidaMax, state.bpm + state.subidaStep));
+        }
+      }
+    }
+
+    const isBlindSilence = state.blindEnabled && (state.schedulerCycle % 4 === 3);
+    const step = state.steps[stepIdx];
+
+    if (!isBlindSilence) {
+      if (step.level > 0) {
+        audio.triggerStep(state.nextNoteTime, step.level, false);
+      } else if (audio.contratiempo && palo.stepsPerBeat === 2 && step.isSub) {
+        audio.triggerStep(state.nextNoteTime, 1, true);
+      }
+
+      if (audio.contratiempo && palo.stepsPerBeat === 1) {
+        if (state.bpm <= 205 || step.level >= 2) {
+          audio.triggerStep(state.nextNoteTime + stepDur * 0.5, 1, true);
+        }
+      }
+    }
+
+    state.visualQueue.push({
+      stepIdx,
+      cycle: state.schedulerCycle + 1,
+      blind: isBlindSilence,
+      time: state.nextNoteTime,
+      duration: stepDur
+    });
+
+    state.nextNoteTime += stepDur;
+    state.schedulerStepIdx++;
+    if (state.schedulerStepIdx >= totalSteps) {
+      state.schedulerStepIdx = 0;
+      state.schedulerCycle++;
+    }
+  }
+}
+
+function visualLoop() {
+  if (!state.isPlaying || !audio.ctx) return;
+  const now = audio.ctx.currentTime;
+
+  while (state.visualQueue.length > 1 && state.visualQueue[1].time <= now) {
+    state.visualQueue.shift();
+  }
+
+  if (state.visualQueue.length > 0 && state.visualQueue[0].time <= now) {
+    const ev = state.visualQueue[0];
+    if (ev.stepIdx !== state.currentStepIdx) {
+      state.currentStepIdx = ev.stepIdx;
+      state.cycleCount = ev.cycle;
+      state.isBlindMutedCycle = ev.blind;
+
+      document.getElementById('cycle-counter').textContent = state.cycleCount;
+      document.getElementById('blind-badge').classList.toggle('hidden', !state.isBlindMutedCycle);
+      renderReloj();
+      renderLinearStrip();
+    }
+
+    const progress = Math.max(0, Math.min(1, (now - ev.time) / ev.duration));
+    updateRelojNeedle(ev.stepIdx, progress);
+  }
+
+  state.rafId = requestAnimationFrame(visualLoop);
+}
+
+function togglePlay() {
+  if (state.isPlaying) stopPlayback();
+  else startPlayback();
+}
+
+function startPlayback() {
+  audio.init();
+  state.isPlaying = true;
+  state.schedulerStepIdx = 0;
+  state.schedulerCycle = 0;
+  state.currentStepIdx = -1;
+  state.visualQueue = [];
+  state.nextNoteTime = audio.ctx.currentTime + 0.04;
+
+  state.timerId = setInterval(schedulerTick, 25);
+  schedulerTick();
+  state.rafId = requestAnimationFrame(visualLoop);
+  updatePlayButtonUI();
+}
+
+function stopPlayback() {
+  state.isPlaying = false;
+  if (state.timerId) clearInterval(state.timerId);
+  if (state.rafId) cancelAnimationFrame(state.rafId);
+  state.timerId = null;
+  state.rafId = null;
+  state.currentStepIdx = -1;
+  state.isBlindMutedCycle = false;
+  document.getElementById('blind-badge').classList.add('hidden');
+
+  updatePlayButtonUI();
+  renderReloj();
+  renderLinearStrip();
+}
+
+function handleTapTempo() {
+  const now = performance.now();
+  state.tapTimes = state.tapTimes.filter(t => now - t < 2500);
+  state.tapTimes.push(now);
+
+  audio.init();
+  audio.playPalmaSorda(audio.ctx.currentTime + 0.002, 0.45);
+
+  if (state.tapTimes.length >= 2) {
+    let sum = 0;
+    for (let i = 1; i < state.tapTimes.length; i++) {
+      sum += state.tapTimes[i] - state.tapTimes[i - 1];
+    }
+    const avgMs = sum / (state.tapTimes.length - 1);
+    setBpm(60000 / avgMs);
+  }
+}
+
+function renderFamilyTabs() {
+  const container = document.getElementById('family-tabs');
+  container.innerHTML = '';
+  FAMILIES.forEach(fam => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = `family-tab-${fam}`;
+    btn.className = `family-tab ${state.selectedFamily === fam ? 'is-active' : ''}`;
+    btn.textContent = fam;
+    btn.addEventListener('click', () => {
+      state.selectedFamily = fam;
+      renderFamilyTabs();
+      renderPaloGrid();
+    });
+    container.appendChild(btn);
+  });
+}
+
+function renderPaloGrid() {
+  const container = document.getElementById('palo-grid');
+  container.innerHTML = '';
+  const filtered = state.selectedFamily === '全部曲式'
+    ? PALOS
+    : PALOS.filter(p => p.family === state.selectedFamily);
+
+  filtered.forEach(palo => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = `palo-card-${palo.id}`;
+    btn.className = `palo-card ${palo.id === state.paloId ? 'is-active' : ''}`;
+    btn.innerHTML = `
+      <div class="palo-card-top">
+        <span class="palo-card-name">${palo.name}</span>
+        <span class="palo-card-bpm">${palo.defaultBpm}</span>
+      </div>
+      <div class="palo-card-bottom">
+        <span class="palo-card-zh">${palo.zhName}</span>
+        <span class="palo-card-badge">${palo.badge}</span>
+      </div>
+    `;
+    btn.addEventListener('click', () => selectPalo(palo.id, true));
+    container.appendChild(btn);
+  });
+}
+
+function renderPaloHeader() {
+  const palo = getCurrentPalo();
+  document.getElementById('palo-title').textContent = palo.name;
+  document.getElementById('palo-subtitle').textContent = `${palo.zhName} · ${palo.badge}`;
+  document.getElementById('palo-desc').textContent = palo.desc;
+  document.getElementById('start-beat-hint').textContent = palo.startLabel;
+  document.getElementById('apply-default-bpm-btn').textContent =
+    `${palo.minRecBpm}–${palo.maxRecBpm} BPM (預設 ${palo.defaultBpm})`;
+
+  const select = document.getElementById('variation-select');
+  select.innerHTML = '';
+  palo.variations.forEach((v, idx) => {
+    const opt = document.createElement('option');
+    opt.value = idx;
+    opt.textContent = v.name;
+    if (idx === state.variationIdx) opt.selected = true;
+    select.appendChild(opt);
+  });
+
+  setBpm(state.bpm);
+}
+
+function renderReloj() {
+  const svg = document.getElementById('reloj-svg');
+  const N = state.steps.length;
+  const cx = 180;
+  const cy = 180;
+  const radius = 128;
+
+  const coords = state.steps.map((step, idx) => {
+    const angleRad = (-90 + (360 / N) * step.clockSlot) * (Math.PI / 180);
+    return {
+      idx,
+      step,
+      angleRad,
+      x: cx + radius * Math.cos(angleRad),
+      y: cy + radius * Math.sin(angleRad)
+    };
+  });
+
+  const accentedSorted = [...coords]
+    .filter(c => c.step.level >= 2)
+    .sort((a, b) => a.step.clockSlot - b.step.clockSlot);
+
+  const polygonPoints = accentedSorted.length >= 2
+    ? accentedSorted.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ')
+    : '';
+
+  const startCoord = coords[0];
+  const startMarkerR = radius + 27;
+  const startMx = cx + startMarkerR * Math.cos(startCoord.angleRad);
+  const startMy = cy + startMarkerR * Math.sin(startCoord.angleRad);
+
+  const activeStep = state.currentStepIdx >= 0 ? state.steps[state.currentStepIdx] : null;
+  const centerBeatText = activeStep ? activeStep.label : state.steps[0].label;
+  const centerSubText = activeStep
+    ? (activeStep.subLabel ? `第 ${activeStep.subLabel} 主拍` : (activeStep.level >= 2 ? '重音 ACENTO' : '基本拍 PULSO'))
+    : '準備起拍';
+
+  const needleSlot = activeStep ? activeStep.clockSlot : state.steps[0].clockSlot;
+  const needleDeg = needleSlot * (360 / N);
+
+  let nodesMarkup = '';
+  coords.forEach(({ idx, step, x, y }) => {
+    const isActive = idx === state.currentStepIdx;
+    const baseR = step.isSub ? 15 : 20;
+    const r = isActive ? baseR + 4 : baseR;
+
+    let fill = 'var(--bg-surface)';
+    let stroke = 'var(--border-color)';
+    let textFill = 'var(--text-primary)';
+    let strokeDash = '';
+    const strokeWidth = isActive ? '3' : '1.8';
+
+    if (step.level === 3) {
+      fill = 'var(--accent-crimson)';
+      stroke = 'var(--accent-crimson)';
+      textFill = '#ffffff';
+    } else if (step.level === 2) {
+      fill = 'var(--accent-amber)';
+      stroke = 'var(--accent-amber)';
+      textFill = 'var(--accent-amber-fg)';
+    } else if (step.level === 1) {
+      fill = isActive ? 'var(--text-primary)' : 'var(--bg-page)';
+      stroke = 'var(--text-primary)';
+      textFill = isActive ? 'var(--bg-page)' : 'var(--text-primary)';
+    } else {
+      fill = 'var(--bg-page)';
+      stroke = 'var(--text-muted)';
+      textFill = 'var(--text-muted)';
+      strokeDash = '3 3';
+    }
+
+    const halo = isActive
+      ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r + 6}" fill="none" stroke="${step.level >= 2 ? fill : 'var(--accent-terracotta)'}" stroke-width="2.5" opacity="0.55" />`
+      : '';
+
+    const subBadge = step.subLabel
+      ? `<text x="${x.toFixed(1)}" y="${(y + 11).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="700" fill="${textFill}" opacity="0.9">${step.subLabel}</text>`
+      : '';
+
+    const labelY = step.subLabel ? y - 4 : y + 0.5;
+
+    nodesMarkup += `
+      <g class="reloj-node" data-step-idx="${idx}">
+        ${halo}
+        <circle
+          cx="${x.toFixed(1)}"
+          cy="${y.toFixed(1)}"
+          r="${r}"
+          fill="${fill}"
+          stroke="${stroke}"
+          stroke-width="${strokeWidth}"
+          ${strokeDash ? `stroke-dasharray="${strokeDash}"` : ''}
+        />
+        <text
+          x="${x.toFixed(1)}"
+          y="${labelY.toFixed(1)}"
+          text-anchor="middle"
+          dominant-baseline="middle"
+          font-size="${step.isSub ? '12' : '13'}"
+          font-weight="700"
+          fill="${textFill}"
+        >${step.label}</text>
+        ${subBadge}
+      </g>
+    `;
+  });
+
+  svg.innerHTML = `
+    <circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="var(--border-color)" stroke-width="1.5" />
+    <circle cx="${cx}" cy="${cy}" r="${radius - 38}" fill="none" stroke="var(--border-subtle)" stroke-width="1" stroke-dasharray="3 4" />
+    ${polygonPoints ? `<polygon points="${polygonPoints}" fill="var(--accent-terracotta)" fill-opacity="0.09" stroke="var(--accent-terracotta)" stroke-opacity="0.48" stroke-width="1.6" stroke-linejoin="round" />` : ''}
+    <text x="${startMx.toFixed(1)}" y="${startMy.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="700" fill="var(--accent-terracotta)">起</text>
+    <g id="reloj-needle" transform="rotate(${needleDeg} ${cx} ${cy})" opacity="${state.isPlaying ? '0.88' : '0.3'}">
+      <line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - radius + 24}" stroke="var(--accent-terracotta)" stroke-width="2.5" stroke-linecap="round" />
+      <circle cx="${cx}" cy="${cy - radius + 24}" r="3.5" fill="var(--accent-terracotta)" />
+    </g>
+    <circle cx="${cx}" cy="${cy}" r="54" fill="var(--bg-page)" stroke="var(--border-color)" stroke-width="1.5" />
+    <text x="${cx}" y="${cy - 6}" text-anchor="middle" dominant-baseline="middle" font-size="34" font-weight="800" fill="${activeStep && activeStep.level >= 2 ? (activeStep.level === 3 ? 'var(--accent-crimson)' : 'var(--accent-amber)') : 'var(--text-primary)'}">${centerBeatText}</text>
+    <text x="${cx}" y="${cy + 24}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="500" fill="var(--text-secondary)">${centerSubText}</text>
+    ${nodesMarkup}
+  `;
+
+  svg.querySelectorAll('.reloj-node').forEach(node => {
+    node.addEventListener('click', () => {
+      cycleStepLevel(Number(node.getAttribute('data-step-idx')));
+    });
+  });
+}
+
+function updateRelojNeedle(stepIdx, progress) {
+  const needle = document.getElementById('reloj-needle');
+  if (!needle) return;
+  const N = state.steps.length;
+  const step = state.steps[stepIdx];
+  if (!step) return;
+  const deg = (step.clockSlot + progress) * (360 / N);
+  needle.setAttribute('transform', `rotate(${deg.toFixed(2)} 180 180)`);
+  needle.setAttribute('opacity', '0.9');
+}
+
+function renderLinearStrip() {
+  const strip = document.getElementById('linear-strip');
+  const N = state.steps.length;
+  strip.style.gridTemplateColumns = (N === 12 && window.innerWidth < 640)
+    ? 'repeat(6, minmax(0, 1fr))'
+    : `repeat(${N}, minmax(0, 1fr))`;
+
+  strip.innerHTML = '';
+  state.steps.forEach((step, idx) => {
+    const isActive = idx === state.currentStepIdx;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = `linear-step-${idx}`;
+    btn.className = `step-cell level-${step.level} ${isActive ? 'is-playing-step' : ''}`;
+    const levelDot = step.level === 3 ? '●' : step.level === 2 ? '▲' : step.level === 1 ? '·' : '×';
+    btn.innerHTML = `
+      <span>${step.label}${step.subLabel ? `(${step.subLabel})` : ''}</span>
+      <span>${levelDot}</span>
+    `;
+    btn.addEventListener('click', () => cycleStepLevel(idx));
+    strip.appendChild(btn);
+  });
+}
+
+function updatePlayButtonUI() {
+  const btn = document.getElementById('play-btn');
+  const icon = document.getElementById('play-icon');
+  const label = document.getElementById('play-label');
+  btn.classList.toggle('is-playing', state.isPlaying);
+  icon.textContent = state.isPlaying ? '■' : '▶';
+  label.textContent = state.isPlaying ? '停止播放 (Space)' : '開始播放 (Space)';
+}
+
+function renderKitButtons() {
+  document.querySelectorAll('.kit-btn').forEach(btn => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-kit') === audio.kit);
+  });
+}
+
+function renderAll() {
+  renderFamilyTabs();
+  renderPaloGrid();
+  renderPaloHeader();
+  renderReloj();
+  renderLinearStrip();
+  renderKitButtons();
+  updatePlayButtonUI();
+}
+
+// Bindings
+document.getElementById('play-btn').addEventListener('click', togglePlay);
+document.getElementById('tap-btn').addEventListener('click', handleTapTempo);
+document.getElementById('reset-pattern-btn').addEventListener('click', resetPattern);
+
+document.getElementById('variation-select').addEventListener('change', (e) => {
+  selectVariation(Number(e.target.value));
+});
+
+document.getElementById('bpm-slider').addEventListener('input', (e) => {
+  setBpm(Number(e.target.value));
+});
+
+document.getElementById('apply-default-bpm-btn').addEventListener('click', () => {
+  setBpm(getCurrentPalo().defaultBpm);
+});
+
+document.querySelectorAll('.bpm-step-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    setBpm(state.bpm + Number(btn.getAttribute('data-bpm-delta')));
+  });
+});
+
+document.querySelectorAll('.kit-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    audio.kit = btn.getAttribute('data-kit');
+    renderKitButtons();
+    if (!state.isPlaying) {
+      audio.init();
+      audio.triggerStep(audio.ctx.currentTime + 0.005, 2, false);
+    }
+  });
+});
+
+document.getElementById('contratiempo-toggle').addEventListener('change', (e) => {
+  audio.contratiempo = e.target.checked;
+});
+
+document.getElementById('bell-toggle').addEventListener('change', (e) => {
+  audio.bellCue = e.target.checked;
+});
+
+document.getElementById('volume-slider').addEventListener('input', (e) => {
+  const pct = Number(e.target.value);
+  document.getElementById('volume-value').textContent = `${pct}%`;
+  audio.setVolume(pct / 100);
+});
+
+document.getElementById('subida-toggle').addEventListener('change', (e) => {
+  state.subidaEnabled = e.target.checked;
+  document.getElementById('subida-controls').classList.toggle('is-disabled', !state.subidaEnabled);
+});
+
+document.getElementById('subida-every').addEventListener('change', (e) => {
+  state.subidaEvery = Number(e.target.value);
+});
+
+document.getElementById('subida-step').addEventListener('change', (e) => {
+  state.subidaStep = Number(e.target.value);
+});
+
+document.getElementById('subida-max').addEventListener('change', (e) => {
+  state.subidaMax = Math.max(50, Math.min(280, Number(e.target.value) || 220));
+});
+
+document.getElementById('blind-toggle').addEventListener('change', (e) => {
+  state.blindEnabled = e.target.checked;
+  if (!state.blindEnabled) {
+    state.isBlindMutedCycle = false;
+    document.getElementById('blind-badge').classList.add('hidden');
+  }
+});
+
+window.addEventListener('resize', renderLinearStrip);
+
+window.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+  if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+
+  if (e.code === 'Space') {
+    e.preventDefault();
+    togglePlay();
+  } else if (e.key === 't' || e.key === 'T') {
+    e.preventDefault();
+    handleTapTempo();
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    setBpm(state.bpm + (e.shiftKey ? 5 : 1));
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    setBpm(state.bpm - (e.shiftKey ? 5 : 1));
+  } else if (e.key === 'r' || e.key === 'R') {
+    e.preventDefault();
+    resetPattern();
+  }
+});
+
+selectPalo('solea', false);

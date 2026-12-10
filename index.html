@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flamenco Compás Studio — 佛朗明哥節奏鐘面與專業節拍器</title>
+  <meta name="description" content="互動式佛朗明哥 Compás 節奏練習器，內建 Soleá、Bulerías、Alegrías、Seguiriya、Tangos、Rumba、Sevillanas 等 11 種經典曲式、十二拍鐘面視覺化、木箱鼓與擊掌音色及速度調整。" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+
+    <header class="site-header">
+      <div>
+        <div class="brand-title-row">
+          <h1 class="brand-title">Flamenco Compás Studio</h1>
+          <span class="brand-tag">佛朗明哥節奏鐘面 &amp; 練習器</span>
+        </div>
+        <p class="brand-subtitle">選擇曲式（Palo）、點擊任意拍點切換強弱或留白，按空白鍵快速播放／停止</p>
+      </div>
+
+      <div class="header-status">
+        <div id="blind-badge" class="blind-alert hidden">靜音測驗中</div>
+        <div class="status-pill">
+          <span>循環數</span>
+          <strong id="cycle-counter">0</strong>
+        </div>
+      </div>
+    </header>
+
+    <section class="selector-section" aria-label="佛朗明哥曲式選擇">
+      <div class="family-bar">
+        <div id="family-tabs" class="family-tabs"></div>
+      </div>
+      <div id="palo-grid" class="palo-grid"></div>
+    </section>
+
+    <main class="studio-grid">
+      <section class="panel-card" aria-labelledby="palo-title">
+        <div class="palo-info-header">
+          <div class="palo-heading-group">
+            <div class="palo-heading-line">
+              <h2 id="palo-title">Soleá</h2>
+              <span id="palo-subtitle" class="palo-meta">孤獨調 · 12 拍</span>
+            </div>
+            <p id="palo-desc" class="palo-description"></p>
+          </div>
+
+          <div class="variation-box">
+            <label for="variation-select">節奏型態 (Variación)</label>
+            <select id="variation-select"></select>
+          </div>
+        </div>
+
+        <div class="reloj-stage">
+          <svg id="reloj-svg" viewBox="0 0 360 360" class="reloj-svg" role="img" aria-label="Reloj Flamenco 十二拍節奏鐘面"></svg>
+
+          <div class="legend-bar">
+            <div class="legend-items">
+              <span class="legend-item"><span class="dot dot-strong"></span>核心強拍</span>
+              <span class="legend-item"><span class="dot dot-accent"></span>重音拍</span>
+              <span class="legend-item"><span class="dot dot-pulse"></span>基本拍</span>
+              <span class="legend-item"><span class="dot dot-mute"></span>靜音</span>
+            </div>
+            <button id="reset-pattern-btn" type="button" class="btn-secondary">重置拍點</button>
+          </div>
+        </div>
+
+        <div class="sequencer-block">
+          <div class="sequencer-header">
+            <span>線性節拍序列（依實際起拍順序排列，點擊切換強弱）</span>
+            <span id="start-beat-hint" class="sequencer-hint">第 1 拍起</span>
+          </div>
+          <div id="linear-strip" class="linear-strip"></div>
+        </div>
+      </section>
+
+      <aside class="side-stack">
+        <!-- Transport & Tempo -->
+        <section class="panel-card" aria-label="播放與速度控制">
+          <div class="transport-row">
+            <button id="play-btn" type="button" class="btn-play">
+              <span id="play-icon">▶</span>
+              <span id="play-label">開始播放 (Space)</span>
+            </button>
+            <button id="tap-btn" type="button" class="btn-tap" title="連續點擊測速 (快捷鍵 T)">點擊測速 (T)</button>
+          </div>
+
+          <div class="tempo-block">
+            <div class="tempo-header">
+              <div>
+                <span class="tempo-label">速度 (Tempo)</span>
+                <div class="tempo-readout-row">
+                  <span id="bpm-value" class="bpm-number">82</span>
+                  <span>BPM</span>
+                  <span id="tempo-character" class="tempo-mood">莊重慢板</span>
+                </div>
+              </div>
+              <div style="text-align: right;">
+                <span class="tempo-label">傳統建議範圍</span>
+                <button id="apply-default-bpm-btn" type="button" class="btn-link">68–100 BPM (預設 82)</button>
+              </div>
+            </div>
+
+            <input id="bpm-slider" type="range" min="40" max="280" value="82" step="1" aria-label="調整 BPM 速度" />
+
+            <div class="bpm-step-grid">
+              <button id="bpm-minus-10" type="button" data-bpm-delta="-10" class="bpm-step-btn">-10</button>
+              <button id="bpm-minus-5" type="button" data-bpm-delta="-5" class="bpm-step-btn">-5</button>
+              <button id="bpm-minus-1" type="button" data-bpm-delta="-1" class="bpm-step-btn">-1</button>
+              <button id="bpm-plus-1" type="button" data-bpm-delta="1" class="bpm-step-btn">+1</button>
+              <button id="bpm-plus-5" type="button" data-bpm-delta="5" class="bpm-step-btn">+5</button>
+              <button id="bpm-plus-10" type="button" data-bpm-delta="10" class="bpm-step-btn">+10</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Sound & Palmas -->
+        <section class="panel-card" aria-label="音色與擊掌配置">
+          <h3 class="section-title">音色與伴奏配置 (Sonido y Palmas)</h3>
+
+          <div class="kit-grid">
+            <button id="kit-conjunto" type="button" data-kit="conjunto" class="kit-btn is-active">
+              合奏 Conjunto <small>木箱鼓 + 擊掌</small>
+            </button>
+            <button id="kit-secas" type="button" data-kit="secas" class="kit-btn">
+              響掌 Secas <small>清脆穿透擊掌</small>
+            </button>
+            <button id="kit-sordas" type="button" data-kit="sordas" class="kit-btn">
+              悶掌 Sordas <small>溫暖低沉合掌</small>
+            </button>
+            <button id="kit-cajon" type="button" data-kit="cajon" class="kit-btn">
+              木箱鼓 Cajón <small>鼓肚低音與響線</small>
+            </button>
+            <button id="kit-metronomo" type="button" data-kit="metronomo" class="kit-btn">
+              木魚節拍器 <small>精準音高點擊</small>
+            </button>
+          </div>
+
+          <label class="setting-row" for="contratiempo-toggle">
+            <span>
+              反拍擊掌 (Palmas a Contratiempo)
+              <small>於正拍之間加入佛朗明哥推進反拍</small>
+            </span>
+            <input id="contratiempo-toggle" type="checkbox" />
+          </label>
+
+          <label class="setting-row" for="bell-toggle">
+            <span>
+              核心強拍提示音 (Campana de Cierre)
+              <small>在收尾／起拍強音疊加清脆木鈴提示</small>
+            </span>
+            <input id="bell-toggle" type="checkbox" checked />
+          </label>
+
+          <div class="volume-row">
+            <label for="volume-slider">總音量</label>
+            <input id="volume-slider" type="range" min="0" max="100" value="85" />
+            <span id="volume-value" class="volume-val">85%</span>
+          </div>
+        </section>
+
+        <!-- Practice Trainers -->
+        <section class="panel-card" aria-label="進階練習模式">
+          <h3 class="section-title">進階練習模式 (Entrenador)</h3>
+
+          <label class="setting-row" for="subida-toggle" style="border-top: none; padding-top: 0;">
+            <span>
+              漸進加速練習 (Subida Progresiva)
+              <small>自動按循環數逐步提升 BPM</small>
+            </span>
+            <input id="subida-toggle" type="checkbox" />
+          </label>
+
+          <div id="subida-controls" class="subida-grid is-disabled">
+            <div>
+              <label for="subida-every">每幾循環</label>
+              <select id="subida-every">
+                <option value="2">2 循環</option>
+                <option value="4" selected>4 循環</option>
+                <option value="8">8 循環</option>
+              </select>
+            </div>
+            <div>
+              <label for="subida-step">每次加速</label>
+              <select id="subida-step">
+                <option value="2">+2 BPM</option>
+                <option value="5" selected>+5 BPM</option>
+                <option value="10">+10 BPM</option>
+              </select>
+            </div>
+            <div>
+              <label for="subida-max">目標上限</label>
+              <input id="subida-max" type="number" min="50" max="280" value="220" />
+            </div>
+          </div>
+
+          <label class="setting-row" for="blind-toggle">
+            <span>
+              內心節拍測驗 (每 4 循環靜音 1 循環)
+              <small>考驗在無伴奏留白時是否依然穩住 Compás</small>
+            </span>
+            <input id="blind-toggle" type="checkbox" />
+          </label>
+        </section>
+      </aside>
+    </main>
+
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
