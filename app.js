@@ -347,6 +347,10 @@ class FlamencoAudioEngine {
     this.keepAliveAudio = null;
     this.keepAliveUrl = null;
     this.isUnlocked = false;
+    this._keepAliveWanted = false;
+    this._idlePauseTimer = null;
+    this._lastKnownCtxTime = -1;
+    this._lastVerifiedRunningAt = 0;
     this.volume = 0.9;
     this.kit = 'conjunto';
     this.contratiempo = false;
@@ -354,12 +358,11 @@ class FlamencoAudioEngine {
   }
 
   _buildSilentWavData() {
-    // 1.0s 8kHz 16-bit mono PCM WAV with +/-1 LSB (-90 dBFS) signal.
-    // Non-zero LSB prevents iOS CoreAudio DAC culling while remaining completely inaudible,
-    // switching iOS WKWebView (iPhone Chrome) & Safari from Ambient to Playback session
-    // so sound plays even when the iPhone hardware Silent Switch is ON.
+    // 4.0s 8kHz 16-bit mono PCM WAV with +/-1 LSB (-90 dBFS) signal.
+    // Keeps iOS WKWebView (iPhone Chrome) & Safari in AVAudioSessionCategoryPlayback
+    // so Web Audio is never muted by the iPhone hardware Silent Switch.
     const sampleRate = 8000;
-    const numSamples = sampleRate;
+    const numSamples = sampleRate * 4;
     const dataSize = numSamples * 2;
     const buffer = new ArrayBuffer(44 + dataSize);
     const view = new DataView(buffer);
@@ -394,8 +397,9 @@ class FlamencoAudioEngine {
     } catch (_) {
       const bytes = new Uint8Array(buffer);
       let binary = '';
-      for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]);
+      const chunk = 8192;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
       }
       return 'data:audio/wav;base64,' + btoa(binary);
     }
@@ -408,10 +412,16 @@ class FlamencoAudioEngine {
     el.setAttribute('webkit-playsinline', '');
     el.setAttribute('x-webkit-airplay', 'deny');
     el.preload = 'auto';
-    el.loop = true;
-    el.volume = 1.0; // Must remain 1.0 so iOS activates AVAudioSessionCategoryPlayback
+    el.loop = true; // Always keep loop=true; never toggle to false to prevent 1s cutoff on iOS
+    el.volume = 1.0;
     el.style.display = 'none';
     el.src = this._buildSilentWavData();
+    el.addEventListener('ended', () => {
+      if (this._keepAliveWanted) {
+        const p = el.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    });
     document.body.appendChild(el);
     this.keepAliveAudio = el;
   }
@@ -424,40 +434,66 @@ class FlamencoAudioEngine {
     }
   }
 
+  _createAudioGraph() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    this.ctx = new AudioCtx();
+
+    this.compressor = this.ctx.createDynamicsCompressor();
+    this.compressor.threshold.setValueAtTime(-10, this.ctx.currentTime);
+    this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+    this.compressor.ratio.setValueAtTime(3, this.ctx.currentTime);
+    this.compressor.attack.setValueAtTime(0.002, this.ctx.currentTime);
+    this.compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
+
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.setValueAtTime(this.volume * 1.25, this.ctx.currentTime);
+
+    this.masterGain.connect(this.compressor);
+    this.compressor.connect(this.ctx.destination);
+
+    this.noiseBuffer = this._createNoiseBuffer();
+    this.unlockBuffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+    this._lastKnownCtxTime = this.ctx.currentTime;
+  }
+
+  _rebuildContext() {
+    if (this.ctx) {
+      try {
+        this.ctx.close();
+      } catch (_) {}
+      this.ctx = null;
+    }
+    this.isUnlocked = false;
+    this._createAudioGraph();
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.unlockBuffer;
+      src.connect(this.ctx.destination);
+      src.start(0);
+      this.isUnlocked = true;
+    } catch (_) {}
+    try {
+      const p = this.ctx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (_) {}
+  }
+
   init() {
     this._setPlaybackAudioSession();
     this._ensureKeepAliveAudio();
-
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new AudioCtx();
-
-      this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.setValueAtTime(-10, this.ctx.currentTime);
-      this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
-      this.compressor.ratio.setValueAtTime(3, this.ctx.currentTime);
-      this.compressor.attack.setValueAtTime(0.002, this.ctx.currentTime);
-      this.compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
-
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(this.volume * 1.25, this.ctx.currentTime);
-
-      this.masterGain.connect(this.compressor);
-      this.compressor.connect(this.ctx.destination);
-
-      this.noiseBuffer = this._createNoiseBuffer();
-      this.unlockBuffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+    if (!this.ctx || this.ctx.state === 'closed') {
+      this._createAudioGraph();
     }
   }
 
-  // Must be called SYNCHRONOUSLY inside a user gesture (click / touchend / keydown)
-  unlock(keepLooping = false) {
-    this.init();
-    this._setPlaybackAudioSession();
-
-    // 1. Trigger HTML5 <audio> playback synchronously inside user gesture to bypass iPhone Silent Switch
+  _startKeepAliveSync() {
+    if (this._idlePauseTimer) {
+      clearTimeout(this._idlePauseTimer);
+      this._idlePauseTimer = null;
+    }
+    this._keepAliveWanted = true;
     if (this.keepAliveAudio) {
-      this.keepAliveAudio.loop = keepLooping;
+      this.keepAliveAudio.loop = true;
       if (this.keepAliveAudio.paused) {
         const playAttempt = this.keepAliveAudio.play();
         if (playAttempt && typeof playAttempt.catch === 'function') {
@@ -465,8 +501,36 @@ class FlamencoAudioEngine {
         }
       }
     }
+  }
 
-    // 2. Play 1-frame Web Audio buffer synchronously to unlock iOS WebKit AudioContext output
+  // Debounced pause prevents rapid Play/Stop or Beat-Tap -> Play from interrupting pending play() promises
+  scheduleIdlePause(delayMs = 3500) {
+    if (this._idlePauseTimer) {
+      clearTimeout(this._idlePauseTimer);
+    }
+    this._idlePauseTimer = setTimeout(() => {
+      this._idlePauseTimer = null;
+      if (!state.isPlaying) {
+        this._keepAliveWanted = false;
+        if (this.keepAliveAudio && !this.keepAliveAudio.paused) {
+          try {
+            this.keepAliveAudio.pause();
+          } catch (_) {}
+        }
+      }
+    }, delayMs);
+  }
+
+  // Must be called SYNCHRONOUSLY inside a user gesture (click / touchend / keydown)
+  unlock(keepPersistent = false) {
+    this.init();
+    this._setPlaybackAudioSession();
+    this._startKeepAliveSync();
+    if (!keepPersistent && !state.isPlaying) {
+      this.scheduleIdlePause(3500);
+    }
+
+    // Play 1-frame Web Audio buffer synchronously inside user gesture
     if (!this.isUnlocked || this.ctx.state !== 'running') {
       try {
         const src = this.ctx.createBufferSource();
@@ -477,49 +541,49 @@ class FlamencoAudioEngine {
       } catch (_) {}
     }
 
-    // 3. Resume suspended OR interrupted AudioContext (iOS uses 'interrupted' after tab/lock switch)
-    if (this.ctx.state !== 'running') {
-      return new Promise((resolve) => {
-        let settled = false;
-        const done = () => {
-          if (!settled) {
-            settled = true;
-            resolve();
-          }
-        };
-        const timeoutId = setTimeout(done, 180);
-        try {
-          const p = this.ctx.resume();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
-              clearTimeout(timeoutId);
-              done();
-            }).catch(() => {
-              clearTimeout(timeoutId);
-              done();
-            });
-          } else {
-            clearTimeout(timeoutId);
-            done();
-          }
-        } catch (_) {
-          clearTimeout(timeoutId);
-          done();
-        }
-      });
+    const nowPerf = performance.now();
+    const t0 = this.ctx.currentTime;
+
+    // Fast path: context is running and was recently verified advancing
+    if (this.ctx.state === 'running' && (nowPerf - this._lastVerifiedRunningAt < 2500)) {
+      return Promise.resolve();
     }
 
-    return Promise.resolve();
-  }
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        // Verify AudioContext clock actually advanced (catches iOS WebKit zombie frozen contexts)
+        setTimeout(() => {
+          if (this.ctx && (this.ctx.state !== 'running' || this.ctx.currentTime <= t0)) {
+            this._rebuildContext();
+          }
+          this._lastVerifiedRunningAt = performance.now();
+          resolve();
+        }, 28);
+      };
 
-  stopKeepAlive() {
-    if (this.keepAliveAudio && !this.keepAliveAudio.paused) {
-      this.keepAliveAudio.loop = false;
+      const timeoutId = setTimeout(finish, 140);
       try {
-        this.keepAliveAudio.pause();
-        this.keepAliveAudio.currentTime = 0;
-      } catch (_) {}
-    }
+        const p = this.ctx.resume();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            clearTimeout(timeoutId);
+            finish();
+          }).catch(() => {
+            clearTimeout(timeoutId);
+            finish();
+          });
+        } else {
+          clearTimeout(timeoutId);
+          finish();
+        }
+      } catch (_) {
+        clearTimeout(timeoutId);
+        finish();
+      }
+    });
   }
 
   setVolume(val) {
@@ -621,7 +685,6 @@ class FlamencoAudioEngine {
   playCajonBass(time, gainAmount) {
     const t0 = this._safeTime(time);
 
-    // Deep sub-bass fundamental
     const osc = this.ctx.createOscillator();
     const env = this.ctx.createGain();
     osc.type = 'sine';
@@ -637,7 +700,6 @@ class FlamencoAudioEngine {
     osc.start(t0);
     osc.stop(t0 + 0.175);
 
-    // Upper-bass woody harmonic (250Hz -> 96Hz) so small mobile/iPhone speakers reproduce strong punch
     const bodyOsc = this.ctx.createOscillator();
     const bodyEnv = this.ctx.createGain();
     bodyOsc.type = 'triangle';
@@ -653,7 +715,6 @@ class FlamencoAudioEngine {
     bodyOsc.start(t0);
     bodyOsc.stop(t0 + 0.095);
 
-    // Wood tapa slap transient
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const bp = this.ctx.createBiquadFilter();
@@ -819,19 +880,6 @@ class FlamencoAudioEngine {
 
 const audio = new FlamencoAudioEngine();
 
-// Global gesture pre-warmer for iOS Safari & iPhone Chrome (WKWebView)
-['touchend', 'mousedown', 'keydown'].forEach((evtName) => {
-  window.addEventListener(
-    evtName,
-    () => {
-      if (!audio.isUnlocked || (audio.ctx && audio.ctx.state !== 'running')) {
-        audio.unlock(state.isPlaying);
-      }
-    },
-    { passive: true }
-  );
-});
-
 const state = {
   selectedFamily: '全部曲式',
   paloId: 'solea',
@@ -847,6 +895,8 @@ const state = {
   schedulerStepIdx: 0,
   schedulerCycle: 0,
   timerId: null,
+  watchdogId: null,
+  lastWatchdogCtxTime: -1,
   rafId: null,
   visualQueue: [],
   subidaEnabled: false,
@@ -857,6 +907,31 @@ const state = {
   tapTimes: []
 };
 
+// Keep iOS audio session alive across every touch/click interaction
+['touchend', 'mousedown'].forEach((evtName) => {
+  window.addEventListener(
+    evtName,
+    () => {
+      if (state.isPlaying || !audio.isUnlocked || (audio.ctx && audio.ctx.state !== 'running')) {
+        audio.unlock(state.isPlaying);
+      }
+    },
+    { passive: true }
+  );
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.isPlaying && audio.ctx) {
+    try {
+      audio.ctx.resume();
+    } catch (_) {}
+    if (audio.keepAliveAudio && audio.keepAliveAudio.paused) {
+      const p = audio.keepAliveAudio.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  }
+});
+
 function getCurrentPalo() {
   return PALOS.find(p => p.id === state.paloId) || PALOS[0];
 }
@@ -865,7 +940,23 @@ function cloneSteps(steps) {
   return steps.map(s => ({ ...s }));
 }
 
-function selectPalo(paloId, preservePlaying = true) {
+// Immediately resync scheduler to Beat 1 when switching Palo or Variation during active playback
+function resyncLivePlayback() {
+  if (!state.isPlaying) return;
+  const sessionToken = ++state.playSessionId;
+  state.schedulerStepIdx = 0;
+  state.currentStepIdx = -1;
+  state.visualQueue = [];
+  updateActiveVisuals();
+
+  audio.unlock(true).then(() => {
+    if (!state.isPlaying || state.playSessionId !== sessionToken) return;
+    state.nextNoteTime = audio.ctx.currentTime + 0.025;
+    schedulerTick();
+  });
+}
+
+function selectPalo(paloId, preservePlaying = true, fromUserGesture = false) {
   const palo = PALOS.find(p => p.id === paloId);
   if (!palo) return;
   state.paloId = palo.id;
@@ -876,36 +967,46 @@ function selectPalo(paloId, preservePlaying = true) {
   document.getElementById('contratiempo-toggle').checked = audio.contratiempo;
 
   if (state.isPlaying && preservePlaying) {
-    state.schedulerStepIdx = 0;
-    state.visualQueue = [];
+    renderAll();
+    resyncLivePlayback();
   } else {
     state.currentStepIdx = -1;
     state.cycleCount = 0;
+    if (fromUserGesture) {
+      audio.unlock(false);
+    }
+    renderAll();
   }
-  renderAll();
 }
 
-function selectVariation(idx) {
+function selectVariation(idx, fromUserGesture = true) {
   const palo = getCurrentPalo();
   if (!palo.variations[idx]) return;
   state.variationIdx = idx;
   state.steps = cloneSteps(palo.variations[idx].steps);
-  if (state.isPlaying) {
-    state.schedulerStepIdx = state.schedulerStepIdx % state.steps.length;
-  }
+
+  renderVariationPills();
   renderReloj();
   renderLinearStrip();
+
+  if (state.isPlaying) {
+    resyncLivePlayback();
+  } else if (fromUserGesture) {
+    audio.unlock(false);
+  }
 }
 
 function resetPattern() {
   const palo = getCurrentPalo();
   state.steps = cloneSteps(palo.variations[state.variationIdx].steps);
+  if (!state.isPlaying) {
+    audio.unlock(false);
+  }
   renderReloj();
   renderLinearStrip();
 }
 
 function previewBeat(level = 2) {
-  // Must call unlock synchronously inside user gesture, then trigger once running
   audio.unlock(state.isPlaying).then(() => {
     audio.triggerStep(audio.ctx.currentTime + 0.01, level, false);
   });
@@ -918,9 +1019,16 @@ function cycleStepLevel(stepIdx) {
   const next = order[(order.indexOf(step.level) + 1) % order.length];
   step.level = next;
 
-  if (!state.isPlaying && next > 0) {
-    previewBeat(next);
+  if (!state.isPlaying) {
+    if (next > 0) {
+      previewBeat(next);
+    } else {
+      audio.unlock(false);
+    }
+  } else {
+    audio.unlock(true);
   }
+
   renderReloj();
   renderLinearStrip();
 }
@@ -950,7 +1058,6 @@ function getStepDurationSeconds() {
 function schedulerTick() {
   if (!state.isPlaying || !audio.ctx) return;
 
-  // Recover automatically if iOS briefly interrupted AudioContext
   if (audio.ctx.state !== 'running') {
     try { audio.ctx.resume(); } catch (_) {}
   }
@@ -958,14 +1065,20 @@ function schedulerTick() {
   const lookaheadSec = 0.10;
   const palo = getCurrentPalo();
   const totalSteps = state.steps.length;
+  if (totalSteps === 0) return;
 
-  // Guard against nextNoteTime falling far behind currentTime after tab switch
   if (state.nextNoteTime < audio.ctx.currentTime - 0.15) {
     state.nextNoteTime = audio.ctx.currentTime + 0.03;
   }
 
+  // Also guard against nextNoteTime sitting unusually far ahead (e.g. after extreme tempo drop)
+  const maxAhead = Math.max(1.8, getStepDurationSeconds() * 1.5);
+  if (state.nextNoteTime > audio.ctx.currentTime + maxAhead) {
+    state.nextNoteTime = audio.ctx.currentTime + 0.03;
+  }
+
   while (state.nextNoteTime < audio.ctx.currentTime + lookaheadSec) {
-    const stepIdx = state.schedulerStepIdx;
+    const stepIdx = state.schedulerStepIdx % totalSteps;
     const stepDur = getStepDurationSeconds();
 
     if (stepIdx === 0 && state.schedulerCycle > 0) {
@@ -979,7 +1092,7 @@ function schedulerTick() {
     const isBlindSilence = state.blindEnabled && (state.schedulerCycle % 4 === 3);
     const step = state.steps[stepIdx];
 
-    if (!isBlindSilence) {
+    if (!isBlindSilence && step) {
       if (step.level > 0) {
         audio.triggerStep(state.nextNoteTime, step.level, false);
       } else if (audio.contratiempo && palo.stepsPerBeat === 2 && step.isSub) {
@@ -1002,7 +1115,7 @@ function schedulerTick() {
     });
 
     state.nextNoteTime += stepDur;
-    state.schedulerStepIdx++;
+    state.schedulerStepIdx = stepIdx + 1;
     if (state.schedulerStepIdx >= totalSteps) {
       state.schedulerStepIdx = 0;
       state.schedulerCycle++;
@@ -1013,6 +1126,7 @@ function schedulerTick() {
 function visualLoop() {
   if (!state.isPlaying || !audio.ctx) return;
   const now = audio.ctx.currentTime;
+  audio._lastVerifiedRunningAt = performance.now();
 
   while (state.visualQueue.length > 1 && state.visualQueue[1].time <= now) {
     state.visualQueue.shift();
@@ -1020,15 +1134,15 @@ function visualLoop() {
 
   if (state.visualQueue.length > 0 && state.visualQueue[0].time <= now) {
     const ev = state.visualQueue[0];
-    if (ev.stepIdx !== state.currentStepIdx) {
+    if (ev.stepIdx !== state.currentStepIdx || ev.blind !== state.isBlindMutedCycle) {
       state.currentStepIdx = ev.stepIdx;
       state.cycleCount = ev.cycle;
       state.isBlindMutedCycle = ev.blind;
 
       document.getElementById('cycle-counter').textContent = state.cycleCount;
       document.getElementById('blind-badge').classList.toggle('hidden', !state.isBlindMutedCycle);
-      renderReloj();
-      renderLinearStrip();
+      // Update classes & attributes IN-PLACE without rebuilding innerHTML!
+      updateActiveVisuals();
     }
 
     const progress = Math.max(0, Math.min(1, (now - ev.time) / ev.duration));
@@ -1036,6 +1150,23 @@ function visualLoop() {
   }
 
   state.rafId = requestAnimationFrame(visualLoop);
+}
+
+function startWatchdog() {
+  if (state.watchdogId) clearInterval(state.watchdogId);
+  state.lastWatchdogCtxTime = audio.ctx ? audio.ctx.currentTime : -1;
+  state.watchdogId = setInterval(() => {
+    if (!state.isPlaying || !audio.ctx) return;
+    const cur = audio.ctx.currentTime;
+    if (audio.ctx.state !== 'running' || cur === state.lastWatchdogCtxTime) {
+      // Self-heal frozen iOS WebKit AudioContext during playback
+      audio._rebuildContext();
+      state.nextNoteTime = audio.ctx.currentTime + 0.03;
+      state.visualQueue = [];
+      schedulerTick();
+    }
+    state.lastWatchdogCtxTime = audio.ctx.currentTime;
+  }, 450);
 }
 
 function togglePlay() {
@@ -1052,13 +1183,13 @@ function startPlayback() {
   state.visualQueue = [];
   updatePlayButtonUI();
 
-  // Synchronously unlock inside user tap gesture, then start clock once AudioContext is running
   audio.unlock(true).then(() => {
     if (!state.isPlaying || state.playSessionId !== sessionToken) return;
-    state.nextNoteTime = audio.ctx.currentTime + 0.05;
+    state.nextNoteTime = audio.ctx.currentTime + 0.04;
     if (state.timerId) clearInterval(state.timerId);
     state.timerId = setInterval(schedulerTick, 25);
     schedulerTick();
+    startWatchdog();
     if (state.rafId) cancelAnimationFrame(state.rafId);
     state.rafId = requestAnimationFrame(visualLoop);
   });
@@ -1068,17 +1199,18 @@ function stopPlayback() {
   state.playSessionId++;
   state.isPlaying = false;
   if (state.timerId) clearInterval(state.timerId);
+  if (state.watchdogId) clearInterval(state.watchdogId);
   if (state.rafId) cancelAnimationFrame(state.rafId);
   state.timerId = null;
+  state.watchdogId = null;
   state.rafId = null;
   state.currentStepIdx = -1;
   state.isBlindMutedCycle = false;
-  audio.stopKeepAlive();
+  audio.scheduleIdlePause(3500);
   document.getElementById('blind-badge').classList.add('hidden');
 
   updatePlayButtonUI();
-  renderReloj();
-  renderLinearStrip();
+  updateActiveVisuals();
 }
 
 function handleTapTempo() {
@@ -1140,8 +1272,24 @@ function renderPaloGrid() {
         <span class="palo-card-badge">${palo.badge}</span>
       </div>
     `;
-    btn.addEventListener('click', () => selectPalo(palo.id, true));
+    btn.addEventListener('click', () => selectPalo(palo.id, true, true));
     container.appendChild(btn);
+  });
+}
+
+function renderVariationPills() {
+  const palo = getCurrentPalo();
+  const list = document.getElementById('variation-list');
+  if (!list) return;
+  list.innerHTML = '';
+  palo.variations.forEach((v, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = `variation-pill-${idx}`;
+    btn.className = `variation-pill ${idx === state.variationIdx ? 'is-active' : ''}`;
+    btn.textContent = v.name;
+    btn.addEventListener('click', () => selectVariation(idx, true));
+    list.appendChild(btn);
   });
 }
 
@@ -1154,17 +1302,64 @@ function renderPaloHeader() {
   document.getElementById('apply-default-bpm-btn').textContent =
     `${palo.minRecBpm}–${palo.maxRecBpm} BPM (預設 ${palo.defaultBpm})`;
 
-  const select = document.getElementById('variation-select');
-  select.innerHTML = '';
-  palo.variations.forEach((v, idx) => {
-    const opt = document.createElement('option');
-    opt.value = idx;
-    opt.textContent = v.name;
-    if (idx === state.variationIdx) opt.selected = true;
-    select.appendChild(opt);
-  });
-
+  renderVariationPills();
   setBpm(state.bpm);
+}
+
+function getNodeVisualProps(step, isActive) {
+  const baseR = step.isSub ? 15 : 20;
+  const r = isActive ? baseR + 4 : baseR;
+  let fill = 'var(--bg-surface)';
+  let stroke = 'var(--border-color)';
+  let textFill = 'var(--text-primary)';
+  let strokeDash = '';
+  const strokeWidth = isActive ? '3' : '1.8';
+
+  if (step.level === 3) {
+    fill = 'var(--accent-crimson)';
+    stroke = 'var(--accent-crimson)';
+    textFill = '#ffffff';
+  } else if (step.level === 2) {
+    fill = 'var(--accent-amber)';
+    stroke = 'var(--accent-amber)';
+    textFill = 'var(--accent-amber-fg)';
+  } else if (step.level === 1) {
+    fill = isActive ? 'var(--text-primary)' : 'var(--bg-page)';
+    stroke = 'var(--text-primary)';
+    textFill = isActive ? 'var(--bg-page)' : 'var(--text-primary)';
+  } else {
+    fill = 'var(--bg-page)';
+    stroke = 'var(--text-muted)';
+    textFill = 'var(--text-muted)';
+    strokeDash = '3 3';
+  }
+
+  const haloStroke = step.level >= 2 ? fill : 'var(--accent-terracotta)';
+  return { r, fill, stroke, textFill, strokeDash, strokeWidth, haloStroke };
+}
+
+function getCenterReadout() {
+  const allMuted = state.steps.length > 0 && state.steps.every(s => s.level === 0);
+  const activeStep = state.currentStepIdx >= 0 ? state.steps[state.currentStepIdx] : null;
+  const beatText = activeStep ? activeStep.label : (state.steps[0] ? state.steps[0].label : '1');
+
+  let roleText = '準備起拍';
+  if (allMuted) {
+    roleText = '全部拍點已靜音';
+  } else if (state.isBlindMutedCycle) {
+    roleText = '靜音測驗中';
+  } else if (activeStep) {
+    if (activeStep.subLabel) roleText = `第 ${activeStep.subLabel} 主拍`;
+    else if (activeStep.level >= 2) roleText = '重音 ACENTO';
+    else if (activeStep.level === 1) roleText = '基本拍 PULSO';
+    else roleText = '留白 SILENCIO';
+  }
+
+  const numFill = activeStep && activeStep.level >= 2
+    ? (activeStep.level === 3 ? 'var(--accent-crimson)' : 'var(--accent-amber)')
+    : 'var(--text-primary)';
+
+  return { beatText, roleText, numFill };
 }
 
 function renderReloj() {
@@ -1199,75 +1394,51 @@ function renderReloj() {
   const startMy = cy + startMarkerR * Math.sin(startCoord.angleRad);
 
   const activeStep = state.currentStepIdx >= 0 ? state.steps[state.currentStepIdx] : null;
-  const centerBeatText = activeStep ? activeStep.label : state.steps[0].label;
-  const centerSubText = activeStep
-    ? (activeStep.subLabel ? `第 ${activeStep.subLabel} 主拍` : (activeStep.level >= 2 ? '重音 ACENTO' : '基本拍 PULSO'))
-    : '準備起拍';
-
   const needleSlot = activeStep ? activeStep.clockSlot : state.steps[0].clockSlot;
   const needleDeg = needleSlot * (360 / N);
+  const { beatText, roleText, numFill } = getCenterReadout();
 
   let nodesMarkup = '';
   coords.forEach(({ idx, step, x, y }) => {
     const isActive = idx === state.currentStepIdx;
-    const baseR = step.isSub ? 15 : 20;
-    const r = isActive ? baseR + 4 : baseR;
-
-    let fill = 'var(--bg-surface)';
-    let stroke = 'var(--border-color)';
-    let textFill = 'var(--text-primary)';
-    let strokeDash = '';
-    const strokeWidth = isActive ? '3' : '1.8';
-
-    if (step.level === 3) {
-      fill = 'var(--accent-crimson)';
-      stroke = 'var(--accent-crimson)';
-      textFill = '#ffffff';
-    } else if (step.level === 2) {
-      fill = 'var(--accent-amber)';
-      stroke = 'var(--accent-amber)';
-      textFill = 'var(--accent-amber-fg)';
-    } else if (step.level === 1) {
-      fill = isActive ? 'var(--text-primary)' : 'var(--bg-page)';
-      stroke = 'var(--text-primary)';
-      textFill = isActive ? 'var(--bg-page)' : 'var(--text-primary)';
-    } else {
-      fill = 'var(--bg-page)';
-      stroke = 'var(--text-muted)';
-      textFill = 'var(--text-muted)';
-      strokeDash = '3 3';
-    }
-
-    const halo = isActive
-      ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r + 6}" fill="none" stroke="${step.level >= 2 ? fill : 'var(--accent-terracotta)'}" stroke-width="2.5" opacity="0.55" />`
-      : '';
+    const vp = getNodeVisualProps(step, isActive);
+    const labelY = step.subLabel ? y - 4 : y + 0.5;
 
     const subBadge = step.subLabel
-      ? `<text x="${x.toFixed(1)}" y="${(y + 11).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="700" fill="${textFill}" opacity="0.9">${step.subLabel}</text>`
+      ? `<text class="reloj-node-sub" x="${x.toFixed(1)}" y="${(y + 11).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="700" fill="${vp.textFill}" opacity="0.9">${step.subLabel}</text>`
       : '';
-
-    const labelY = step.subLabel ? y - 4 : y + 0.5;
 
     nodesMarkup += `
       <g class="reloj-node" data-step-idx="${idx}">
-        ${halo}
         <circle
+          class="reloj-node-halo"
           cx="${x.toFixed(1)}"
           cy="${y.toFixed(1)}"
-          r="${r}"
-          fill="${fill}"
-          stroke="${stroke}"
-          stroke-width="${strokeWidth}"
-          ${strokeDash ? `stroke-dasharray="${strokeDash}"` : ''}
+          r="${vp.r + 6}"
+          fill="none"
+          stroke="${vp.haloStroke}"
+          stroke-width="2.5"
+          opacity="${isActive ? '0.55' : '0'}"
+        />
+        <circle
+          class="reloj-node-circle"
+          cx="${x.toFixed(1)}"
+          cy="${y.toFixed(1)}"
+          r="${vp.r}"
+          fill="${vp.fill}"
+          stroke="${vp.stroke}"
+          stroke-width="${vp.strokeWidth}"
+          ${vp.strokeDash ? `stroke-dasharray="${vp.strokeDash}"` : ''}
         />
         <text
+          class="reloj-node-label"
           x="${x.toFixed(1)}"
           y="${labelY.toFixed(1)}"
           text-anchor="middle"
           dominant-baseline="middle"
           font-size="${step.isSub ? '12' : '13'}"
           font-weight="700"
-          fill="${textFill}"
+          fill="${vp.textFill}"
         >${step.label}</text>
         ${subBadge}
       </g>
@@ -1284,16 +1455,72 @@ function renderReloj() {
       <circle cx="${cx}" cy="${cy - radius + 24}" r="3.5" fill="var(--accent-terracotta)" />
     </g>
     <circle cx="${cx}" cy="${cy}" r="54" fill="var(--bg-page)" stroke="var(--border-color)" stroke-width="1.5" />
-    <text x="${cx}" y="${cy - 6}" text-anchor="middle" dominant-baseline="middle" font-size="34" font-weight="800" fill="${activeStep && activeStep.level >= 2 ? (activeStep.level === 3 ? 'var(--accent-crimson)' : 'var(--accent-amber)') : 'var(--text-primary)'}">${centerBeatText}</text>
-    <text x="${cx}" y="${cy + 24}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="500" fill="var(--text-secondary)">${centerSubText}</text>
+    <text id="center-beat-num" x="${cx}" y="${cy - 6}" text-anchor="middle" dominant-baseline="middle" font-size="34" font-weight="800" fill="${numFill}">${beatText}</text>
+    <text id="center-beat-role" x="${cx}" y="${cy + 24}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="500" fill="var(--text-secondary)">${roleText}</text>
     ${nodesMarkup}
   `;
+}
 
-  svg.querySelectorAll('.reloj-node').forEach(node => {
-    node.addEventListener('click', () => {
-      cycleStepLevel(Number(node.getAttribute('data-step-idx')));
+// Fast, non-destructive in-place highlight update so touch/click targets are NEVER destroyed mid-tap
+function updateActiveVisuals() {
+  const svg = document.getElementById('reloj-svg');
+  const { beatText, roleText, numFill } = getCenterReadout();
+
+  const centerNum = document.getElementById('center-beat-num');
+  const centerRole = document.getElementById('center-beat-role');
+  if (centerNum) {
+    centerNum.textContent = beatText;
+    centerNum.setAttribute('fill', numFill);
+  }
+  if (centerRole) {
+    centerRole.textContent = roleText;
+  }
+
+  if (svg) {
+    svg.querySelectorAll('.reloj-node').forEach(node => {
+      const idx = Number(node.getAttribute('data-step-idx'));
+      const step = state.steps[idx];
+      if (!step) return;
+      const isActive = idx === state.currentStepIdx;
+      const vp = getNodeVisualProps(step, isActive);
+
+      const halo = node.querySelector('.reloj-node-halo');
+      const circle = node.querySelector('.reloj-node-circle');
+      const label = node.querySelector('.reloj-node-label');
+      const sub = node.querySelector('.reloj-node-sub');
+
+      if (halo) {
+        halo.setAttribute('r', String(vp.r + 6));
+        halo.setAttribute('stroke', vp.haloStroke);
+        halo.setAttribute('opacity', isActive ? '0.55' : '0');
+      }
+      if (circle) {
+        circle.setAttribute('r', String(vp.r));
+        circle.setAttribute('fill', vp.fill);
+        circle.setAttribute('stroke', vp.stroke);
+        circle.setAttribute('stroke-width', vp.strokeWidth);
+      }
+      if (label) label.setAttribute('fill', vp.textFill);
+      if (sub) sub.setAttribute('fill', vp.textFill);
     });
-  });
+  }
+
+  if (!state.isPlaying) {
+    const needle = document.getElementById('reloj-needle');
+    if (needle && state.steps[0]) {
+      const deg = state.steps[0].clockSlot * (360 / state.steps.length);
+      needle.setAttribute('transform', `rotate(${deg} 180 180)`);
+      needle.setAttribute('opacity', '0.3');
+    }
+  }
+
+  const strip = document.getElementById('linear-strip');
+  if (strip) {
+    strip.querySelectorAll('.step-cell').forEach(btn => {
+      const idx = Number(btn.getAttribute('data-step-idx'));
+      btn.classList.toggle('is-playing-step', idx === state.currentStepIdx);
+    });
+  }
 }
 
 function updateRelojNeedle(stepIdx, progress) {
@@ -1320,13 +1547,13 @@ function renderLinearStrip() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.id = `linear-step-${idx}`;
+    btn.setAttribute('data-step-idx', String(idx));
     btn.className = `step-cell level-${step.level} ${isActive ? 'is-playing-step' : ''}`;
     const levelDot = step.level === 3 ? '●' : step.level === 2 ? '▲' : step.level === 1 ? '·' : '×';
     btn.innerHTML = `
       <span>${step.label}${step.subLabel ? `(${step.subLabel})` : ''}</span>
       <span>${levelDot}</span>
     `;
-    btn.addEventListener('click', () => cycleStepLevel(idx));
     strip.appendChild(btn);
   });
 }
@@ -1356,14 +1583,23 @@ function renderAll() {
   updatePlayButtonUI();
 }
 
+// Delegated click handlers for Reloj SVG & Linear Strip (never lost across renders)
+document.getElementById('reloj-svg').addEventListener('click', (e) => {
+  const node = e.target.closest('.reloj-node');
+  if (!node) return;
+  cycleStepLevel(Number(node.getAttribute('data-step-idx')));
+});
+
+document.getElementById('linear-strip').addEventListener('click', (e) => {
+  const cell = e.target.closest('.step-cell');
+  if (!cell) return;
+  cycleStepLevel(Number(cell.getAttribute('data-step-idx')));
+});
+
 // Bindings
 document.getElementById('play-btn').addEventListener('click', togglePlay);
 document.getElementById('tap-btn').addEventListener('click', handleTapTempo);
 document.getElementById('reset-pattern-btn').addEventListener('click', resetPattern);
-
-document.getElementById('variation-select').addEventListener('change', (e) => {
-  selectVariation(Number(e.target.value));
-});
 
 document.getElementById('bpm-slider').addEventListener('input', (e) => {
   setBpm(Number(e.target.value));
@@ -1385,6 +1621,8 @@ document.querySelectorAll('.kit-btn').forEach(btn => {
     renderKitButtons();
     if (!state.isPlaying) {
       previewBeat(2);
+    } else {
+      audio.unlock(true);
     }
   });
 });
@@ -1432,10 +1670,18 @@ document.getElementById('blind-toggle').addEventListener('change', (e) => {
   if (!state.blindEnabled) {
     state.isBlindMutedCycle = false;
     document.getElementById('blind-badge').classList.add('hidden');
+    updateActiveVisuals();
   }
 });
 
-window.addEventListener('resize', renderLinearStrip);
+window.addEventListener('resize', () => {
+  const strip = document.getElementById('linear-strip');
+  if (!strip) return;
+  const N = state.steps.length;
+  strip.style.gridTemplateColumns = (N === 12 && window.innerWidth < 640)
+    ? 'repeat(6, minmax(0, 1fr))'
+    : `repeat(${N}, minmax(0, 1fr))`;
+});
 
 window.addEventListener('keydown', (e) => {
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
@@ -1459,4 +1705,4 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-selectPalo('solea', false);
+selectPalo('solea', false, false);

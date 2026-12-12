@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Flamenco Compás Studio — 佛朗明哥節奏鐘面與專業節拍器</title>
   <meta name="description" content="互動式佛朗明哥 Compás 節奏練習器，內建 Soleá、Bulerías、Alegrías、Seguiriya、Tangos、Rumba、Sevillanas 等 11 種經典曲式、十二拍鐘面視覺化、木箱鼓與擊掌音色及速度調整。" />
-  <link rel="stylesheet" href="./styles.css?v=2" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23c94127'/%3E%3Ccircle cx='32' cy='11' r='5' fill='%23ffffff'/%3E%3Cline x1='32' y1='32' x2='32' y2='15' stroke='%23ffffff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
 </head>
 <body>
   <div class="app-shell">
@@ -47,8 +48,8 @@
           </div>
 
           <div class="variation-box">
-            <label for="variation-select">節奏型態 (Variación)</label>
-            <select id="variation-select"></select>
+            <span class="variation-label">節奏型態 (Variación)</span>
+            <div id="variation-list" class="variation-list" role="group" aria-label="節奏型態選擇"></div>
           </div>
         </div>
 
@@ -209,6 +210,6 @@
 
   </div>
 
-  <script src="./app.js?v=2"></script>
+  <script src="./app.js?v=3"></script>
 </body>
 </html>
