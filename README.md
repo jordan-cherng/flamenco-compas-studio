@@ -5,7 +5,7 @@
 ## 線上使用與下載
 
 - **網頁版 (GitHub Pages)**：**[https://jordan-cherng.github.io/flamenco-compas-studio/](https://jordan-cherng.github.io/flamenco-compas-studio/)**
-- **Android App (`.apk` 安裝檔下載)**：**[前往 GitHub Releases 下載最新 APK](https://github.com/jordan-cherng/flamenco-compas-studio/releases/latest)**
+- **Android App (`.apk` 直接下載)**：**[點此下載 flamenco-compas-studio-v1.0.0.apk](https://github.com/jordan-cherng/flamenco-compas-studio/raw/main/releases/flamenco-compas-studio-v1.0.0.apk)**（或前往 [GitHub Releases v1.0.0](https://github.com/jordan-cherng/flamenco-compas-studio/releases/tag/v1.0.0)）
 
 ## 功能特色
 
