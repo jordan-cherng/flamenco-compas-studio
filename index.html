@@ -2,11 +2,19 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#F8F4F0" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#1B1513" media="(prefers-color-scheme: dark)" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Flamenco Compás" />
   <title>Flamenco Compás Studio — 佛朗明哥節奏鐘面與專業節拍器</title>
   <meta name="description" content="互動式佛朗明哥 Compás 節奏練習器，內建 Soleá、Bulerías、Alegrías、Seguiriya、Tangos、Rumba、Sevillanas 等 11 種經典曲式、十二拍鐘面視覺化、木箱鼓與擊掌音色及速度調整。" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23c94127'/%3E%3Ccircle cx='32' cy='11' r='5' fill='%23ffffff'/%3E%3Cline x1='32' y1='32' x2='32' y2='15' stroke='%23ffffff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
   <div class="app-shell">
@@ -17,11 +25,12 @@
           <h1 class="brand-title">Flamenco Compás Studio</h1>
           <span class="brand-tag">佛朗明哥節奏鐘面 &amp; 練習器</span>
         </div>
-        <p class="brand-subtitle">選擇曲式（Palo）、點擊任意拍點切換強弱或留白，按空白鍵快速播放／停止</p>
+        <p class="brand-subtitle">選擇曲式（Palo）、點擊任意拍點切換強弱或留白，支援離線安裝為手機 App</p>
       </div>
 
       <div class="header-status">
         <div id="blind-badge" class="blind-alert hidden">靜音測驗中</div>
+        <button id="install-pwa-btn" type="button" class="btn-install">安裝 App</button>
         <div class="status-pill">
           <span>循環數</span>
           <strong id="cycle-counter">0</strong>
@@ -210,6 +219,26 @@
 
   </div>
 
-  <script src="./app.js?v=3"></script>
+  <!-- PWA Install Guide Modal (fallback when browser does not expose native 1-tap prompt) -->
+  <div id="install-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="install-modal-title">安裝為手機獨立 App (PWA)</h3>
+        <button id="close-install-modal" type="button" class="btn-secondary">關閉</button>
+      </div>
+      <div class="modal-step-box">
+        <strong>Android (Chrome 瀏覽器)</strong><br />
+        1. 點擊瀏覽器右上角選單「<strong>⋮</strong>」<br />
+        2. 點選「<strong>加到主畫面</strong>」→「<strong>安裝</strong>」（或「安裝應用程式」），即可在桌面產生獨立全螢幕離線 App！
+      </div>
+      <div class="modal-step-box">
+        <strong>iPhone / iPad (Safari 或 Chrome)</strong><br />
+        1. 點擊網址列或下方的「<strong>分享</strong>」按鈕<br />
+        2. 往下滑點選「<strong>加入主畫面</strong>」→「<strong>新增</strong>」，即可全螢幕離線使用！
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js?v=4"></script>
 </body>
 </html>

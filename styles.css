@@ -796,3 +796,85 @@ input[type="range"] {
 .subida-grid input {
   width: 100%;
 }
+
+/* PWA Standalone Safe-Area & Install Controls */
+.app-shell {
+  padding-top: calc(1.25rem + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(1.25rem + env(safe-area-inset-left, 0px));
+  padding-right: calc(1.25rem + env(safe-area-inset-right, 0px));
+}
+
+.btn-install {
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.42rem 0.8rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-terracotta);
+  background: var(--accent-terracotta);
+  color: var(--accent-terracotta-fg);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, transform 80ms ease;
+}
+
+.btn-install:hover {
+  background: var(--accent-terracotta-hover);
+}
+
+.btn-install:active {
+  transform: scale(0.97);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: hsla(20, 20%, 6%, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  z-index: 999;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 430px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem 1.35rem;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.modal-header h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.modal-step-box {
+  background: var(--bg-page);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 0.85rem;
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.modal-step-box strong {
+  color: var(--text-primary);
+}
+

@@ -1705,4 +1705,119 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// =========================================================================
+// Screen Wake Lock (keeps phone screen awake while playing rhythms in PWA)
+// =========================================================================
+let activeWakeLock = null;
+
+async function requestScreenWakeLock() {
+  if (!('wakeLock' in navigator) || !state.isPlaying) return;
+  try {
+    if (activeWakeLock) return;
+    activeWakeLock = await navigator.wakeLock.request('screen');
+    activeWakeLock.addEventListener('release', () => {
+      activeWakeLock = null;
+    });
+  } catch (_) {}
+}
+
+function releaseScreenWakeLock() {
+  if (activeWakeLock) {
+    try {
+      activeWakeLock.release();
+    } catch (_) {}
+    activeWakeLock = null;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.isPlaying) {
+    requestScreenWakeLock();
+  }
+});
+
+// Hook wake lock into play/stop transitions
+const _origStartPlayback = startPlayback;
+startPlayback = function () {
+  _origStartPlayback();
+  requestScreenWakeLock();
+};
+
+const _origStopPlayback = stopPlayback;
+stopPlayback = function () {
+  _origStopPlayback();
+  releaseScreenWakeLock();
+};
+
+// =========================================================================
+// PWA Service Worker & 1-Tap App Installation (Android WebAPK & iOS Guide)
+// =========================================================================
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+let deferredInstallPrompt = null;
+const installBtn = document.getElementById('install-pwa-btn');
+const installModal = document.getElementById('install-modal');
+const closeInstallModalBtn = document.getElementById('close-install-modal');
+
+function isRunningStandalone() {
+  return (
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    window.navigator.standalone === true
+  );
+}
+
+function updateInstallButtonVisibility() {
+  if (!installBtn) return;
+  if (isRunningStandalone()) {
+    installBtn.classList.add('hidden');
+  } else {
+    installBtn.classList.remove('hidden');
+  }
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  updateInstallButtonVisibility();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  if (installBtn) installBtn.classList.add('hidden');
+  if (installModal) installModal.classList.add('hidden');
+});
+
+if (installBtn) {
+  updateInstallButtonVisibility();
+  installBtn.addEventListener('click', async () => {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      try {
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          deferredInstallPrompt = null;
+          installBtn.classList.add('hidden');
+        }
+      } catch (_) {}
+    } else if (installModal) {
+      installModal.classList.remove('hidden');
+    }
+  });
+}
+
+if (closeInstallModalBtn && installModal) {
+  closeInstallModalBtn.addEventListener('click', () => {
+    installModal.classList.add('hidden');
+  });
+  installModal.addEventListener('click', (e) => {
+    if (e.target === installModal) {
+      installModal.classList.add('hidden');
+    }
+  });
+}
+
 selectPalo('solea', false, false);

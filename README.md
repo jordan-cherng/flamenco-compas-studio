@@ -2,10 +2,12 @@
 
 互動式佛朗明哥節奏鐘面（Reloj Flamenco）與專業練習節拍器，同時提供 **免安裝網頁版** 與 **原生 Android App（Kotlin + Jetpack Compose + AudioTrack 低延遲音訊引擎）**。
 
-## 線上使用與下載
+## 線上使用與安裝為手機 App (PWA)
 
-- **網頁版 (GitHub Pages)**：**[https://jordan-cherng.github.io/flamenco-compas-studio/](https://jordan-cherng.github.io/flamenco-compas-studio/)**
-- **Android App (`.apk` 直接下載)**：**[點此下載 flamenco-compas-studio-v1.0.0.apk](https://github.com/jordan-cherng/flamenco-compas-studio/raw/main/releases/flamenco-compas-studio-v1.0.0.apk)**（或前往 [GitHub Releases v1.0.0](https://github.com/jordan-cherng/flamenco-compas-studio/releases/tag/v1.0.0)）
+- **網頁版 / PWA 離線安裝入口 (GitHub Pages)**：**[https://jordan-cherng.github.io/flamenco-compas-studio/](https://jordan-cherng.github.io/flamenco-compas-studio/)**
+  - **Android 手機免 APK 安裝**：用 Chrome 打開上方網址，點擊頁面右上角「**安裝 App**」（或 Chrome 右上角 `⋮` →「**安裝應用程式 / 加到主畫面**」），即可直接變成獨立全螢幕、支援離線與螢幕恆亮的 Android App（完全不會被 Play Protect 阻擋）。
+  - **iPhone / iPad 安裝**：打開上方網址，點選「**分享**」→「**加入主畫面**」。
+- **原生 Android Studio 專案與 APK**：位於 `/android` 目錄（[GitHub Releases v1.0.0](https://github.com/jordan-cherng/flamenco-compas-studio/releases/tag/v1.0.0)）
 
 ## 功能特色
 
