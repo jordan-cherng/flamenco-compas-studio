@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Reloj Flamenco Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#D95338"
+        android:strokeWidth="2.4"
+        android:pathData="M54,54m-26,0a26,26 0,1 1,52 0a26,26 0,1 1,-52 0" />
+    <!-- Soleá / Bulerías 12-3-6-8-10 Accent Polygon -->
+    <path
+        android:fillColor="#28E89B25"
+        android:strokeColor="#E89B25"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
+        android:pathData="M54,28 L80,54 L54,80 L31.5,67 L31.5,41 Z" />
+    <!-- Needle pointing to Beat 12 -->
+    <path
+        android:strokeColor="#FFF7F0"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M54,54 L54,34" />
+    <!-- Beat 12 Crimson Dot -->
+    <path
+        android:fillColor="#E13842"
+        android:pathData="M54,28m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+    <!-- Accented Beats 3, 6, 8, 10 Amber Dots -->
+    <path
+        android:fillColor="#F0A52B"
+        android:pathData="M80,54m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+    <path
+        android:fillColor="#F0A52B"
+        android:pathData="M54,80m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+    <path
+        android:fillColor="#F0A52B"
+        android:pathData="M31.5,67m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+    <path
+        android:fillColor="#F0A52B"
+        android:pathData="M31.5,41m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+    <!-- Center Pivot -->
+    <path
+        android:fillColor="#FFF7F0"
+        android:pathData="M54,54m-2.8,0a2.8,2.8 0,1 1,5.6 0a2.8,2.8 0,1 1,-5.6 0" />
+</vector>
